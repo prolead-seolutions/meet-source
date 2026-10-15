@@ -1,0 +1,101 @@
+<div class="lobby-container">
+  <!-- Header -->
+  <header class="lobby-header">
+    <div class="brand">
+      <div class="logo-icon">
+        <span class="material-symbols-outlined">video_camera_front</span>
+      </div>
+      <span class="brand-title">ProLead Meet</span>
+    </div>
+
+    <a routerLink="/" class="btn btn-secondary btn-sm">
+      <span class="material-symbols-outlined">dashboard</span>
+      Developer Console
+    </a>
+  </header>
+
+  <!-- Main Pre-Join Section -->
+  <div class="lobby-content">
+    <!-- Left: Video Preview Card -->
+    <div class="preview-card glass-panel">
+      <div class="video-wrapper">
+        <video #previewVideo autoplay playsinline muted [class.hidden]="!isCamOn()"></video>
+        
+        <div class="cam-off-placeholder" *ngIf="!isCamOn()">
+          <div class="avatar-circle">
+            <span class="material-symbols-outlined">person</span>
+          </div>
+          <span>Camera is turned off</span>
+        </div>
+
+        <!-- Floating AV Toggle Bar over video -->
+        <div class="preview-controls">
+          <button 
+            class="control-btn" 
+            [class.off]="!isMicOn()" 
+            (click)="toggleMic()"
+            [title]="isMicOn() ? 'Mute microphone' : 'Unmute microphone'"
+          >
+            <span class="material-symbols-outlined">
+              {{ isMicOn() ? 'mic' : 'mic_off' }}
+            </span>
+          </button>
+
+          <button 
+            class="control-btn" 
+            [class.off]="!isCamOn()" 
+            (click)="toggleCam()"
+            [title]="isCamOn() ? 'Turn off camera' : 'Turn on camera'"
+          >
+            <span class="material-symbols-outlined">
+              {{ isCamOn() ? 'videocam' : 'videocam_off' }}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Join Action Card -->
+    <div class="join-card glass-panel">
+      <div class="join-header">
+        <h2>{{ roomTitle() }}</h2>
+        <div class="code-pill">
+          <code>{{ roomCode() }}</code>
+          <button class="copy-btn" (click)="copyMeetingLink()" title="Copy Meeting Link">
+            <span class="material-symbols-outlined">content_copy</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="name-entry-group">
+        <label for="displayName">What's your name?</label>
+        <input 
+          id="displayName"
+          type="text" 
+          [(ngModel)]="displayName" 
+          class="form-input" 
+          placeholder="Enter your name"
+          (keyup.enter)="joinMeeting()"
+        />
+      </div>
+
+      <div class="join-actions">
+        <button class="btn btn-primary btn-large" (click)="joinMeeting()" [disabled]="isJoining()">
+          <span class="material-symbols-outlined">login</span>
+          {{ isJoining() ? 'Connecting...' : 'Join now' }}
+        </button>
+      </div>
+
+      <div class="security-note">
+        <span class="material-symbols-outlined">verified_user</span>
+        <span>Secured with Pion WebRTC selective forwarding unit</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" *ngIf="toastMessage() as msg">
+    <span class="material-symbols-outlined">check_circle</span>
+    <span>{{ msg }}</span>
+  </div>
+</div>

@@ -1,0 +1,274 @@
+<div class="meeting-viewport" [class.drawer-open]="activeDrawer() !== 'none'">
+  <!-- Top Bar -->
+  <header class="meeting-header">
+    <div class="header-left">
+      <div class="code-badge" (click)="copyMeetingCode()" title="Click to copy meeting code">
+        <span class="material-symbols-outlined">link</span>
+        <span>{{ roomCode() }}</span>
+      </div>
+      <div class="connection-indicator" [class.connected]="webrtc.connectionState() === 'connected'">
+        <span class="dot"></span>
+        <span class="status-label">{{ webrtc.connectionState() }}</span>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <span class="clock-display">{{ currentTime() }}</span>
+    </div>
+  </header>
+
+  <!-- Meeting Stage -->
+  <main class="stage-container">
+    <!-- Screen Sharing Spotlight Mode -->
+    <div class="spotlight-layout" *ngIf="webrtc.isScreenSharing()">
+      <div class="screen-stage glass-panel">
+        <video #screenVideo autoplay playsinline></video>
+        <div class="screen-label">
+          <span class="material-symbols-outlined">present_to_all</span>
+          <span>You are presenting your screen</span>
+        </div>
+      </div>
+
+      <!-- Side Strip for Webcams -->
+      <div class="side-strip">
+        <!-- Local Cam Tile -->
+        <div class="tile-mini glass-panel">
+          <video #localVideo autoplay playsinline muted [class.hidden]="webrtc.isVideoMuted()"></video>
+          <div class="avatar-mini" *ngIf="webrtc.isVideoMuted()">
+            <span>{{ displayName()[0] }}</span>
+          </div>
+          <span class="name-tag">You</span>
+        </div>
+
+        <!-- Remote Participants Mini Tiles -->
+        <div class="tile-mini glass-panel" *ngFor="let p of webrtc.participants()">
+          <video #remoteVid autoplay playsinline [class.hidden]="p.isVideoMuted" [srcObject]="p.stream"></video>
+          <div class="avatar-mini" *ngIf="p.isVideoMuted">
+            <span>{{ p.displayName[0] }}</span>
+          </div>
+          <span class="name-tag">{{ p.displayName }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Default Multi-party Grid Layout -->
+    <div class="grid-layout" *ngIf="!webrtc.isScreenSharing()" [attr.data-count]="totalParticipantsCount()">
+      <!-- Local Participant Tile -->
+      <div class="video-tile glass-panel" [class.speaking]="false">
+        <video #localVideo autoplay playsinline muted [class.hidden]="webrtc.isVideoMuted()"></video>
+        
+        <div class="cam-off-avatar" *ngIf="webrtc.isVideoMuted()">
+          <div class="avatar-circle">
+            <span>{{ displayName()[0] }}</span>
+          </div>
+        </div>
+
+        <div class="tile-badge">
+          <span class="participant-name">You</span>
+          <span class="material-symbols-outlined mic-icon" [class.muted]="webrtc.isAudioMuted()">
+            {{ webrtc.isAudioMuted() ? 'mic_off' : 'mic' }}
+          </span>
+        </div>
+
+        <div class="hand-raised-badge" *ngIf="isHandRaised()">
+          <span>✋</span>
+        </div>
+      </div>
+
+      <!-- Remote Participants Tiles -->
+      <div class="video-tile glass-panel" *ngFor="let p of webrtc.participants()">
+        <video #remoteVid autoplay playsinline [class.hidden]="p.isVideoMuted" [srcObject]="p.stream"></video>
+        
+        <div class="cam-off-avatar" *ngIf="p.isVideoMuted">
+          <div class="avatar-circle">
+            <span>{{ p.displayName[0] }}</span>
+          </div>
+        </div>
+
+        <div class="tile-badge">
+          <span class="participant-name">{{ p.displayName }}</span>
+          <span class="material-symbols-outlined mic-icon" [class.muted]="p.isAudioMuted">
+            {{ p.isAudioMuted ? 'mic_off' : 'mic' }}
+          </span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Slide-out Side Drawer -->
+  <aside class="side-drawer glass-panel" *ngIf="activeDrawer() !== 'none'">
+    <!-- In-Call Chat Drawer -->
+    <div class="drawer-content" *ngIf="activeDrawer() === 'chat'">
+      <div class="drawer-header">
+        <h3>In-call messages</h3>
+        <button class="close-btn" (click)="activeDrawer.set('none')">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+
+      <div class="messages-container">
+        <div class="chat-info-alert">
+          <span class="material-symbols-outlined">info</span>
+          <span>Messages can only be seen by people in the call.</span>
+        </div>
+
+        <div class="chat-bubbles-list">
+          <div 
+            class="chat-bubble" 
+            *ngFor="let msg of webrtc.chatMessages()"
+            [class.mine]="msg.senderName === displayName()"
+          >
+            <div class="chat-meta">
+              <span class="sender">{{ msg.senderName }}</span>
+              <span class="time">{{ msg.timestamp | date:'shortTime' }}</span>
+            </div>
+            <div class="chat-text">{{ msg.content }}</div>
+          </div>
+          <div #chatBottom></div>
+        </div>
+      </div>
+
+      <div class="chat-input-bar">
+        <input 
+          type="text" 
+          placeholder="Send a message..." 
+          [(ngModel)]="chatInput" 
+          (keyup.enter)="sendChatMessage()"
+          class="form-input"
+        />
+        <button class="btn btn-primary btn-icon" (click)="sendChatMessage()">
+          <span class="material-symbols-outlined">send</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Participants / People Drawer -->
+    <div class="drawer-content" *ngIf="activeDrawer() === 'people'">
+      <div class="drawer-header">
+        <h3>People ({{ totalParticipantsCount() }})</h3>
+        <button class="close-btn" (click)="activeDrawer.set('none')">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+
+      <div class="invite-banner">
+        <button class="btn btn-secondary btn-large" (click)="copyMeetingCode()">
+          <span class="material-symbols-outlined">person_add</span>
+          Share invite link
+        </button>
+      </div>
+
+      <div class="attendees-list">
+        <!-- You -->
+        <div class="attendee-item">
+          <div class="attendee-avatar">{{ displayName()[0] }}</div>
+          <div class="attendee-name">
+            <span>{{ displayName() }} (You)</span>
+            <span class="host-tag">Host</span>
+          </div>
+          <div class="attendee-icons">
+            <span class="material-symbols-outlined" [class.muted]="webrtc.isAudioMuted()">
+              {{ webrtc.isAudioMuted() ? 'mic_off' : 'mic' }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Remotes -->
+        <div class="attendee-item" *ngFor="let p of webrtc.participants()">
+          <div class="attendee-avatar">{{ p.displayName[0] }}</div>
+          <div class="attendee-name">
+            <span>{{ p.displayName }}</span>
+          </div>
+          <div class="attendee-icons">
+            <span class="material-symbols-outlined" [class.muted]="p.isAudioMuted">
+              {{ p.isAudioMuted ? 'mic_off' : 'mic' }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Google Meet Floating Pill Control Bar -->
+  <footer class="bottom-control-bar">
+    <div class="control-pill-group">
+      <!-- Microphone Toggle -->
+      <button 
+        class="action-btn" 
+        [class.danger]="webrtc.isAudioMuted()" 
+        (click)="toggleMic()"
+        [title]="webrtc.isAudioMuted() ? 'Turn on microphone' : 'Turn off microphone'"
+      >
+        <span class="material-symbols-outlined">
+          {{ webrtc.isAudioMuted() ? 'mic_off' : 'mic' }}
+        </span>
+      </button>
+
+      <!-- Camera Toggle -->
+      <button 
+        class="action-btn" 
+        [class.danger]="webrtc.isVideoMuted()" 
+        (click)="toggleCam()"
+        [title]="webrtc.isVideoMuted() ? 'Turn on camera' : 'Turn off camera'"
+      >
+        <span class="material-symbols-outlined">
+          {{ webrtc.isVideoMuted() ? 'videocam_off' : 'videocam' }}
+        </span>
+      </button>
+
+      <!-- Screen Share Toggle -->
+      <button 
+        class="action-btn" 
+        [class.active-screen]="webrtc.isScreenSharing()" 
+        (click)="toggleScreenShare()"
+        [title]="webrtc.isScreenSharing() ? 'Stop presenting' : 'Present now'"
+      >
+        <span class="material-symbols-outlined">
+          {{ webrtc.isScreenSharing() ? 'cancel_presentation' : 'present_to_all' }}
+        </span>
+      </button>
+
+      <!-- Hand Raise -->
+      <button 
+        class="action-btn" 
+        [class.active-hand]="isHandRaised()" 
+        (click)="toggleHandRaise()"
+        title="Raise hand"
+      >
+        <span class="material-symbols-outlined">back_hand</span>
+      </button>
+
+      <!-- Chat Drawer -->
+      <button 
+        class="action-btn" 
+        [class.selected]="activeDrawer() === 'chat'" 
+        (click)="toggleDrawer('chat')"
+        title="Chat with everyone"
+      >
+        <span class="material-symbols-outlined">chat</span>
+      </button>
+
+      <!-- Participants Drawer -->
+      <button 
+        class="action-btn" 
+        [class.selected]="activeDrawer() === 'people'" 
+        (click)="toggleDrawer('people')"
+        title="Show everyone"
+      >
+        <span class="material-symbols-outlined">group</span>
+        <span class="count-badge">{{ totalParticipantsCount() }}</span>
+      </button>
+
+      <!-- Leave Call -->
+      <button class="action-btn leave-btn" (click)="leaveCall()" title="Leave call">
+        <span class="material-symbols-outlined">call_end</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- Toast -->
+  <div class="toast" *ngIf="toastMessage() as msg">
+    <span class="material-symbols-outlined">check_circle</span>
+    <span>{{ msg }}</span>
+  </div>
+</div>

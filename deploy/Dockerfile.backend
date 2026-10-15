@@ -1,0 +1,30 @@
+# Multi-stage build for Go Backend
+FROM golang:1.26-alpine AS builder
+
+WORKDIR /app
+
+RUN apk add --no-cache git
+
+COPY backend/go.mod backend/go.sum ./
+RUN go mod download
+
+COPY backend/ ./
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o server ./cmd/server
+
+# Production image
+FROM alpine:3.20
+
+WORKDIR /app
+RUN apk add --no-cache ca-certificates
+
+COPY --from=builder /app/server .
+
+EXPOSE 8080
+EXPOSE 50000-50100/udp
+
+ENV PORT=8080
+ENV DB_PATH=/app/data/prolead.db
+
+VOLUME ["/app/data"]
+
+CMD ["./server"]

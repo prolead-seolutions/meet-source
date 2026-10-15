@@ -1,0 +1,294 @@
+<div class="dev-container">
+  <!-- Top Navigation Bar -->
+  <header class="top-nav">
+    <div class="brand">
+      <div class="logo-icon">
+        <span class="material-symbols-outlined">video_camera_front</span>
+      </div>
+      <div>
+        <span class="brand-title">ProLead Meet</span>
+        <span class="badge">Developer Console</span>
+      </div>
+    </div>
+
+    <div class="nav-actions">
+      <div class="direct-join-box">
+        <input 
+          type="text" 
+          placeholder="Enter room code (e.g. pro-xyz-abc)" 
+          [(ngModel)]="directRoomCode"
+          class="form-input room-code-input"
+          (keyup.enter)="joinExistingRoom()"
+        />
+        <button class="btn btn-secondary" (click)="joinExistingRoom()">
+          <span class="material-symbols-outlined">login</span>
+          Join Room
+        </button>
+      </div>
+
+      <button class="btn btn-primary" (click)="createAndJoinRoom()">
+        <span class="material-symbols-outlined">video_call</span>
+        Start New Meeting
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content Layout -->
+  <div class="dashboard-body">
+    <!-- Sidebar: Projects list -->
+    <aside class="sidebar glass-panel">
+      <div class="sidebar-header">
+        <h3>Projects</h3>
+        <button class="btn btn-icon btn-secondary" (click)="showNewProjectModal.set(true)" title="New Project">
+          <span class="material-symbols-outlined">add</span>
+        </button>
+      </div>
+
+      <div class="project-list" *ngIf="projects().length > 0; else noProjects">
+        <div 
+          *ngFor="let p of projects()" 
+          class="project-item" 
+          [class.active]="selectedProject()?.id === p.id"
+          (click)="selectProject(p)"
+        >
+          <div class="project-icon">
+            <span class="material-symbols-outlined">deployed_code</span>
+          </div>
+          <div class="project-info">
+            <div class="project-name">{{ p.name }}</div>
+            <div class="project-org">{{ p.organization }}</div>
+          </div>
+        </div>
+      </div>
+      <ng-template #noProjects>
+        <div class="empty-state">No projects yet. Create your first project to get started.</div>
+      </ng-template>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-panel" *ngIf="selectedProject() as proj; else selectProjectPrompt">
+      <!-- Project Header Card -->
+      <div class="project-overview-card glass-panel">
+        <div class="project-title-group">
+          <h2>{{ proj.name }}</h2>
+          <span class="org-tag">{{ proj.organization }}</span>
+          <span class="status-pill active">Active</span>
+        </div>
+        <p class="project-meta">Project ID: <code>{{ proj.id }}</code></p>
+      </div>
+
+      <!-- Quick Metrics -->
+      <div class="metrics-grid">
+        <div class="metric-card glass-panel">
+          <div class="metric-icon cyan">
+            <span class="material-symbols-outlined">vpn_key</span>
+          </div>
+          <div>
+            <div class="metric-value">{{ apiKeys().length }}</div>
+            <div class="metric-label">API Keys Generated</div>
+          </div>
+        </div>
+
+        <div class="metric-card glass-panel">
+          <div class="metric-icon purple">
+            <span class="material-symbols-outlined">meeting_room</span>
+          </div>
+          <div>
+            <div class="metric-value">{{ rooms().length }}</div>
+            <div class="metric-label">Meeting Rooms</div>
+          </div>
+        </div>
+
+        <div class="metric-card glass-panel">
+          <div class="metric-icon emerald">
+            <span class="material-symbols-outlined">speed</span>
+          </div>
+          <div>
+            <div class="metric-value">Sub-100ms</div>
+            <div class="metric-label">SFU WebRTC Latency</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- API Keys Section -->
+      <section class="content-section glass-panel">
+        <div class="section-header">
+          <div>
+            <h3>API Keys</h3>
+            <p class="section-desc">Authenticate your backend services or client apps with ProLead Meet API.</p>
+          </div>
+          <button class="btn btn-primary" (click)="showNewKeyModal.set(true)">
+            <span class="material-symbols-outlined">add_key</span>
+            Generate New Key
+          </button>
+        </div>
+
+        <div class="table-container" *ngIf="apiKeys().length > 0; else noKeys">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Key Name</th>
+                <th>Prefix</th>
+                <th>Role</th>
+                <th>Created</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let key of apiKeys()">
+                <td class="font-bold">{{ key.name }}</td>
+                <td><code>{{ key.key_prefix }}</code></td>
+                <td><span class="role-badge">{{ key.role }}</span></td>
+                <td>{{ key.created_at | date:'short' }}</td>
+                <td>
+                  <span class="status-indicator" [class.active]="key.is_active">
+                    {{ key.is_active ? 'Active' : 'Revoked' }}
+                  </span>
+                </td>
+                <td>
+                  <button 
+                    *ngIf="key.is_active" 
+                    class="btn-text danger" 
+                    (click)="revokeKey(key.id)"
+                  >
+                    Revoke
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ng-template #noKeys>
+          <div class="empty-state">No API keys created for this project yet.</div>
+        </ng-template>
+      </section>
+
+      <!-- Active & Historical Rooms Section -->
+      <section class="content-section glass-panel">
+        <div class="section-header">
+          <div>
+            <h3>Meeting Rooms</h3>
+            <p class="section-desc">Rooms created under this project via API or Developer Console.</p>
+          </div>
+          <button class="btn btn-secondary" (click)="createAndJoinRoom()">
+            <span class="material-symbols-outlined">add</span>
+            Create Room
+          </button>
+        </div>
+
+        <div class="rooms-grid" *ngIf="rooms().length > 0; else noRooms">
+          <div class="room-card glass-panel" *ngFor="let room of rooms()">
+            <div class="room-card-header">
+              <span class="room-title">{{ room.title }}</span>
+              <span class="room-status-dot"></span>
+            </div>
+            <div class="room-code-tag">
+              <code>{{ room.code }}</code>
+              <button class="copy-btn" (click)="copyToClipboard(room.code, 'Room code copied')">
+                <span class="material-symbols-outlined">content_copy</span>
+              </button>
+            </div>
+            <div class="room-card-footer">
+              <span class="room-created">{{ room.created_at | date:'MMM d, h:mm a' }}</span>
+              <a [routerLink]="['/meet', room.code]" class="btn btn-primary btn-sm">
+                Join
+                <span class="material-symbols-outlined">arrow_forward</span>
+              </a>
+            </div>
+          </div>
+        </div>
+        <ng-template #noRooms>
+          <div class="empty-state">No rooms created under this project yet.</div>
+        </ng-template>
+      </section>
+    </main>
+
+    <ng-template #selectProjectPrompt>
+      <div class="empty-prompt">Select or create a project to view keys and manage video rooms.</div>
+    </ng-template>
+  </div>
+
+  <!-- Modal: Create Project -->
+  <div class="modal-backdrop" *ngIf="showNewProjectModal()">
+    <div class="modal-card glass-panel">
+      <h3>Create New Project</h3>
+      <p class="modal-subtitle">Projects organize your meeting rooms, analytics, and API keys.</p>
+
+      <div class="form-group">
+        <label>Project Name</label>
+        <input type="text" [(ngModel)]="newProjectName" class="form-input" placeholder="e.g. Acme Video Platform" />
+      </div>
+
+      <div class="form-group">
+        <label>Organization</label>
+        <input type="text" [(ngModel)]="newProjectOrg" class="form-input" placeholder="e.g. Acme Corp" />
+      </div>
+
+      <div class="form-group">
+        <label>Webhook URL (Optional)</label>
+        <input type="url" [(ngModel)]="newProjectWebhook" class="form-input" placeholder="https://api.acme.com/meet-webhooks" />
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-secondary" (click)="showNewProjectModal.set(false)">Cancel</button>
+        <button class="btn btn-primary" (click)="createProject()">Create Project</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Generate API Key -->
+  <div class="modal-backdrop" *ngIf="showNewKeyModal()">
+    <div class="modal-card glass-panel">
+      <h3>Generate New API Key</h3>
+      <p class="modal-subtitle">Your API key grants access to create and manage meeting rooms programmatically.</p>
+
+      <div *ngIf="!revealedRawKey()">
+        <div class="form-group">
+          <label>Key Name / Description</label>
+          <input type="text" [(ngModel)]="newKeyName" class="form-input" placeholder="e.g. Production Backend" />
+        </div>
+
+        <div class="form-group">
+          <label>Role</label>
+          <select [(ngModel)]="newKeyRole" class="form-input">
+            <option value="admin">Admin (Full Control)</option>
+            <option value="room_creator">Room Creator</option>
+            <option value="participant">Participant Token</option>
+          </select>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-secondary" (click)="showNewKeyModal.set(false)">Cancel</button>
+          <button class="btn btn-primary" (click)="generateKey()">Generate Key</button>
+        </div>
+      </div>
+
+      <!-- Revealed Key (Shown Only Once) -->
+      <div *ngIf="revealedRawKey() as rawKey" class="key-reveal-box">
+        <div class="alert-banner">
+          <span class="material-symbols-outlined">warning</span>
+          <span>Copy this key now. It will <strong>never</strong> be shown again!</span>
+        </div>
+
+        <div class="key-display">
+          <code>{{ rawKey }}</code>
+          <button class="btn btn-primary btn-sm" (click)="copyToClipboard(rawKey, 'API Key copied')">
+            <span class="material-symbols-outlined">content_copy</span>
+            Copy
+          </button>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-secondary" (click)="showNewKeyModal.set(false); revealedRawKey.set(null)">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" *ngIf="toastMessage() as msg">
+    <span class="material-symbols-outlined">check_circle</span>
+    <span>{{ msg }}</span>
+  </div>
+</div>
