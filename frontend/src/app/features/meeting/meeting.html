@@ -13,6 +13,10 @@
     </div>
 
     <div class="header-right">
+      <div class="recording-badge" *ngIf="webrtc.isRecording()">
+        <span class="rec-dot"></span>
+        <span>REC {{ webrtc.recordingDuration() }}</span>
+      </div>
       <span class="clock-display">{{ currentTime() }}</span>
     </div>
   </header>
@@ -54,7 +58,7 @@
     <!-- Default Multi-party Grid Layout -->
     <div class="grid-layout" *ngIf="!webrtc.isScreenSharing()" [attr.data-count]="totalParticipantsCount()">
       <!-- Local Participant Tile -->
-      <div class="video-tile glass-panel" [class.speaking]="false">
+      <div class="video-tile glass-panel" [class.speaking]="webrtc.activeSpeakerId() === 'local'">
         <video #localVideo autoplay playsinline muted [class.hidden]="webrtc.isVideoMuted()"></video>
         
         <div class="cam-off-avatar" *ngIf="webrtc.isVideoMuted()">
@@ -62,6 +66,10 @@
             <span>{{ displayName()[0] }}</span>
           </div>
         </div>
+
+        <button class="tile-pip-btn" (click)="togglePiP(localVideo)" title="Picture-in-Picture">
+          <span class="material-symbols-outlined">picture_in_picture_alt</span>
+        </button>
 
         <div class="tile-badge">
           <span class="participant-name">You</span>
@@ -76,7 +84,7 @@
       </div>
 
       <!-- Remote Participants Tiles -->
-      <div class="video-tile glass-panel" *ngFor="let p of webrtc.participants()">
+      <div class="video-tile glass-panel" *ngFor="let p of webrtc.participants()" [class.speaking]="webrtc.activeSpeakerId() === p.id">
         <video #remoteVid autoplay playsinline [class.hidden]="p.isVideoMuted" [srcObject]="p.stream"></video>
         
         <div class="cam-off-avatar" *ngIf="p.isVideoMuted">
@@ -84,6 +92,10 @@
             <span>{{ p.displayName[0] }}</span>
           </div>
         </div>
+
+        <button class="tile-pip-btn" (click)="togglePiP(remoteVid)" title="Picture-in-Picture">
+          <span class="material-symbols-outlined">picture_in_picture_alt</span>
+        </button>
 
         <div class="tile-badge">
           <span class="participant-name">{{ p.displayName }}</span>
@@ -236,6 +248,18 @@
         title="Raise hand"
       >
         <span class="material-symbols-outlined">back_hand</span>
+      </button>
+
+      <!-- Record Meeting -->
+      <button 
+        class="action-btn" 
+        [class.recording-btn]="webrtc.isRecording()" 
+        (click)="toggleRecording()"
+        [title]="webrtc.isRecording() ? 'Stop recording' : 'Record meeting'"
+      >
+        <span class="material-symbols-outlined">
+          {{ webrtc.isRecording() ? 'stop_circle' : 'radio_button_checked' }}
+        </span>
       </button>
 
       <!-- Chat Drawer -->

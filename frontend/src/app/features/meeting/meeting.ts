@@ -132,6 +132,32 @@ export class MeetingComponent implements OnInit, AfterViewInit, OnDestroy {
     this.showToast('Meeting code copied');
   }
 
+  toggleRecording(): void {
+    if (this.webrtc.isRecording()) {
+      this.webrtc.stopMeetingRecording();
+      this.showToast('Meeting recording saved and downloaded');
+    } else {
+      const ok = this.webrtc.startMeetingRecording();
+      if (ok) {
+        this.showToast('Meeting recording started');
+      } else {
+        this.showToast('No active stream to record');
+      }
+    }
+  }
+
+  async togglePiP(videoEl: HTMLVideoElement): Promise<void> {
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (videoEl && videoEl.srcObject) {
+        await videoEl.requestPictureInPicture();
+      }
+    } catch (e) {
+      console.warn('PiP notice:', e);
+    }
+  }
+
   leaveCall(): void {
     this.webrtc.leaveRoom();
     this.router.navigate(['/']);

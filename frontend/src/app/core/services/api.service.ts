@@ -92,4 +92,9 @@ export class ApiService {
     const url = projectId ? `${this.baseUrl}/rooms?project_id=${projectId}` : `${this.baseUrl}/rooms`;
     return this.http.get<Room[]>(url);
   }
+
+  getICEServers(userId?: string): Observable<{ ice_servers: RTCIceServer[] }> {
+    const url = userId ? `${this.baseUrl}/ice-servers?user_id=${userId}` : `${this.baseUrl}/ice-servers`;
+    return this.http.get<{ ice_servers: RTCIceServer[] }>(url);
+  }
 }

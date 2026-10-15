@@ -28,6 +28,14 @@
           <span>Camera is turned off</span>
         </div>
 
+        <!-- Audio Input Visualizer Meter -->
+        <div class="audio-meter-bar" *ngIf="isMicOn()">
+          <span class="material-symbols-outlined audio-icon">mic</span>
+          <div class="meter-track">
+            <div class="meter-fill" [style.width.%]="webrtc.localAudioLevel()"></div>
+          </div>
+        </div>
+
         <!-- Floating AV Toggle Bar over video -->
         <div class="preview-controls">
           <button 

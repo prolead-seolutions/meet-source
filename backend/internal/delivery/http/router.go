@@ -14,6 +14,7 @@ type Router struct {
 	projectHandler *handler.ProjectHandler
 	apiKeyHandler  *handler.APIKeyHandler
 	roomHandler    *handler.RoomHandler
+	iceHandler     *handler.ICEHandler
 	hub            *ws.Hub
 }
 
@@ -21,12 +22,14 @@ func NewRouter(
 	projectHandler *handler.ProjectHandler,
 	apiKeyHandler *handler.APIKeyHandler,
 	roomHandler *handler.RoomHandler,
+	iceHandler *handler.ICEHandler,
 	hub *ws.Hub,
 ) *Router {
 	return &Router{
 		projectHandler: projectHandler,
 		apiKeyHandler:  apiKeyHandler,
 		roomHandler:    roomHandler,
+		iceHandler:     iceHandler,
 		hub:            hub,
 	}
 }
@@ -64,11 +67,12 @@ func (rt *Router) SetupRoutes() http.Handler {
 		case "projects":
 			if len(parts) == 3 {
 				// /api/v1/projects
-				if r.Method == http.MethodPost {
+				switch r.Method {
+				case http.MethodPost:
 					rt.projectHandler.Create(w, r)
-				} else if r.Method == http.MethodGet {
+				case http.MethodGet:
 					rt.projectHandler.List(w, r)
-				} else {
+				default:
 					http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 				}
 				return
@@ -95,11 +99,12 @@ func (rt *Router) SetupRoutes() http.Handler {
 		case "rooms":
 			if len(parts) == 3 {
 				// /api/v1/rooms
-				if r.Method == http.MethodPost {
+				switch r.Method {
+				case http.MethodPost:
 					rt.roomHandler.Create(w, r)
-				} else if r.Method == http.MethodGet {
+				case http.MethodGet:
 					rt.roomHandler.List(w, r)
-				} else {
+				default:
 					http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 				}
 				return
@@ -110,6 +115,10 @@ func (rt *Router) SetupRoutes() http.Handler {
 				rt.roomHandler.GetByCode(w, r)
 				return
 			}
+
+		case "ice-servers":
+			rt.iceHandler.GetServers(w, r)
+			return
 		}
 
 		http.NotFound(w, r)

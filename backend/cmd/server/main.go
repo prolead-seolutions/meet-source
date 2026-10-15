@@ -15,6 +15,7 @@ import (
 	"prolead-meet/backend/internal/delivery/ws"
 	"prolead-meet/backend/internal/infrastructure/persistence/gorm"
 	"prolead-meet/backend/internal/infrastructure/sfu"
+	"prolead-meet/backend/internal/infrastructure/webhook"
 	"prolead-meet/backend/internal/usecase"
 )
 
@@ -37,11 +38,12 @@ func main() {
 		log.Fatalf("[GORM] Database initialization error: %v", err)
 	}
 
-	// 2. Infrastructure: Pion WebRTC SFU Engine
+	// 2. Infrastructure: Pion WebRTC SFU Engine & Webhook Dispatcher
 	sfuEngine, err := sfu.NewSFU()
 	if err != nil {
 		log.Fatalf("[SFU] Media engine initialization error: %v", err)
 	}
+	webhookDispatcher := webhook.NewDispatcher(os.Getenv("WEBHOOK_SECRET"), 256)
 
 	// 3. Repositories (Domain Data Adapters)
 	projectRepo := gorm.NewProjectRepository(gormDB.DB)
@@ -51,16 +53,18 @@ func main() {
 	// 4. Use Cases (Application Core / Business Logic)
 	projectUsecase := usecase.NewProjectUsecase(projectRepo)
 	apiKeyUsecase := usecase.NewAPIKeyUsecase(apiKeyRepo, projectRepo)
-	roomUsecase := usecase.NewRoomUsecase(roomRepo, projectRepo)
+	roomUsecase := usecase.NewRoomUsecase(roomRepo, projectRepo, webhookDispatcher)
+	iceUsecase := usecase.NewICEUsecase()
 
 	// 5. Delivery Layer: Handlers & WebSocket Hub
 	projectHandler := handler.NewProjectHandler(projectUsecase)
 	apiKeyHandler := handler.NewAPIKeyHandler(apiKeyUsecase)
 	roomHandler := handler.NewRoomHandler(roomUsecase)
+	iceHandler := handler.NewICEHandler(iceUsecase)
 
-	hub := ws.NewHub(roomUsecase, apiKeyUsecase, sfuEngine)
+	hub := ws.NewHub(roomUsecase, apiKeyUsecase, sfuEngine, webhookDispatcher)
 
-	router := httpDelivery.NewRouter(projectHandler, apiKeyHandler, roomHandler, hub)
+	router := httpDelivery.NewRouter(projectHandler, apiKeyHandler, roomHandler, iceHandler, hub)
 	handler := router.SetupRoutes()
 
 	srv := &http.Server{

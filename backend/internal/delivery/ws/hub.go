@@ -13,6 +13,7 @@ import (
 	"github.com/pion/webrtc/v4"
 
 	"prolead-meet/backend/internal/infrastructure/sfu"
+	"prolead-meet/backend/internal/infrastructure/webhook"
 	"prolead-meet/backend/internal/usecase"
 )
 
@@ -25,21 +26,28 @@ var upgrader = websocket.Upgrader{
 }
 
 type Hub struct {
-	roomUsecase   usecase.RoomUsecase
-	apiKeyUsecase usecase.APIKeyUsecase
-	sfu           *sfu.SFU
+	roomUsecase       usecase.RoomUsecase
+	apiKeyUsecase     usecase.APIKeyUsecase
+	sfu               *sfu.SFU
+	webhookDispatcher webhook.Dispatcher
 
 	// roomCode -> map[peerID]*Client
 	rooms map[string]map[string]*Client
 	mu    sync.RWMutex
 }
 
-func NewHub(roomUsecase usecase.RoomUsecase, apiKeyUsecase usecase.APIKeyUsecase, sfuEngine *sfu.SFU) *Hub {
+func NewHub(
+	roomUsecase usecase.RoomUsecase,
+	apiKeyUsecase usecase.APIKeyUsecase,
+	sfuEngine *sfu.SFU,
+	webhookDispatcher webhook.Dispatcher,
+) *Hub {
 	return &Hub{
-		roomUsecase:   roomUsecase,
-		apiKeyUsecase: apiKeyUsecase,
-		sfu:           sfuEngine,
-		rooms:         make(map[string]map[string]*Client),
+		roomUsecase:       roomUsecase,
+		apiKeyUsecase:     apiKeyUsecase,
+		sfu:               sfuEngine,
+		webhookDispatcher: webhookDispatcher,
+		rooms:             make(map[string]map[string]*Client),
 	}
 }
 

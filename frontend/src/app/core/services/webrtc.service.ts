@@ -1,4 +1,6 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { ApiService } from './api.service';
+import { firstValueFrom } from 'rxjs';
 
 export interface Participant {
   id: string;
@@ -7,6 +9,7 @@ export interface Participant {
   isVideoMuted: boolean;
   isScreenSharing: boolean;
   stream?: MediaStream;
+  isSpeaking?: boolean;
 }
 
 export interface ChatMessage {
@@ -21,6 +24,8 @@ export interface ChatMessage {
   providedIn: 'root'
 })
 export class WebRTCService {
+  private readonly api = inject(ApiService);
+
   // Reactive Signals for UI
   readonly localStream = signal<MediaStream | null>(null);
   readonly screenStream = signal<MediaStream | null>(null);
@@ -31,6 +36,14 @@ export class WebRTCService {
   readonly isScreenSharing = signal<boolean>(false);
   readonly connectionState = signal<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected');
 
+  // Real-time Audio Level & Active Speaker Tracking
+  readonly localAudioLevel = signal<number>(0);
+  readonly activeSpeakerId = signal<string | null>(null);
+
+  // Call Recording
+  readonly isRecording = signal<boolean>(false);
+  readonly recordingDuration = signal<string>('00:00');
+
   private ws: WebSocket | null = null;
   private pc: RTCPeerConnection | null = null;
   private myPeerId: string = '';
@@ -38,10 +51,18 @@ export class WebRTCService {
   private displayName: string = '';
   private screenTrackSender: RTCRtpSender | null = null;
 
-  // Stored remote streams mapped by stream ID or peer
-  private remoteStreams = new Map<string, MediaStream>();
+  // Audio Analysis
+  private audioContext: AudioContext | null = null;
+  private localAnalyser: AnalyserNode | null = null;
+  private audioAnimFrame: number | null = null;
 
-  private readonly iceServers: RTCConfiguration = {
+  // MediaRecorder
+  private mediaRecorder: MediaRecorder | null = null;
+  private recordedChunks: Blob[] = [];
+  private recordingTimer: any = null;
+  private recordingSeconds = 0;
+
+  private defaultIceServers: RTCConfiguration = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' }
@@ -60,18 +81,70 @@ export class WebRTCService {
       this.localStream.set(stream);
       this.isAudioMuted.set(!audio);
       this.isVideoMuted.set(!video);
+
+      if (audio) {
+        this.setupAudioAnalysis(stream);
+      }
       return stream;
     } catch (err) {
       console.warn('Failed to acquire real media devices, falling back to mock canvas stream:', err);
       const fallbackStream = this.createMockMediaStream();
       this.localStream.set(fallbackStream);
+      this.setupAudioAnalysis(fallbackStream);
       return fallbackStream;
     }
   }
 
-  /**
-   * Fallback stream generator if browser or headless runner has no physical webcam
-   */
+  private setupAudioAnalysis(stream: MediaStream): void {
+    try {
+      const audioTracks = stream.getAudioTracks();
+      if (audioTracks.length === 0) return;
+
+      if (!this.audioContext) {
+        const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+        this.audioContext = new AudioContextClass();
+      }
+
+      if (this.audioContext.state === 'suspended') {
+        this.audioContext.resume();
+      }
+
+      const source = this.audioContext.createMediaStreamSource(stream);
+      this.localAnalyser = this.audioContext.createAnalyser();
+      this.localAnalyser.fftSize = 64;
+      source.connect(this.localAnalyser);
+
+      const dataArray = new Uint8Array(this.localAnalyser.frequencyBinCount);
+
+      const checkVolume = () => {
+        if (!this.localAnalyser) return;
+        this.localAnalyser.getByteFrequencyData(dataArray);
+
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          sum += dataArray[i];
+        }
+        const avg = sum / dataArray.length;
+        const normalized = Math.min(100, Math.round((avg / 128) * 100));
+
+        if (!this.isAudioMuted()) {
+          this.localAudioLevel.set(normalized);
+          if (normalized > 25) {
+            this.activeSpeakerId.set(this.myPeerId || 'local');
+          }
+        } else {
+          this.localAudioLevel.set(0);
+        }
+
+        this.audioAnimFrame = requestAnimationFrame(checkVolume);
+      };
+
+      checkVolume();
+    } catch (e) {
+      console.warn('Audio analysis setup notice:', e);
+    }
+  }
+
   private createMockMediaStream(): MediaStream {
     const canvas = document.createElement('canvas');
     canvas.width = 640;
@@ -86,12 +159,11 @@ export class WebRTCService {
     }
     const videoStream = canvas.captureStream(30);
 
-    // Audio context oscillator for audio track
-    const audioCtx = new AudioContext();
+    const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
     const dest = audioCtx.createMediaStreamDestination();
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
-    gain.gain.value = 0.001; // silent
+    gain.gain.value = 0.001;
     osc.connect(gain);
     gain.connect(dest);
     osc.start();
@@ -110,8 +182,19 @@ export class WebRTCService {
     this.displayName = displayName;
     this.connectionState.set('connecting');
 
+    // Fetch dynamic ICE / TURN servers from backend
+    let rtcConfig = this.defaultIceServers;
+    try {
+      const iceResp = await firstValueFrom(this.api.getICEServers(displayName));
+      if (iceResp && iceResp.ice_servers && iceResp.ice_servers.length > 0) {
+        rtcConfig = { iceServers: iceResp.ice_servers };
+      }
+    } catch (e) {
+      console.warn('Using default STUN servers due to API fetch error:', e);
+    }
+
     // Create RTCPeerConnection
-    this.pc = new RTCPeerConnection(this.iceServers);
+    this.pc = new RTCPeerConnection(rtcConfig);
 
     // Attach local tracks if present
     const stream = this.localStream();
@@ -128,7 +211,6 @@ export class WebRTCService {
       console.log('[WebRTC] Received remote track:', event.track.kind, event.streams);
       const incomingStream = event.streams[0] || new MediaStream([event.track]);
       
-      // Update participant stream
       this.participants.update(list => {
         return list.map(p => {
           if (!p.stream) {
@@ -183,7 +265,6 @@ export class WebRTCService {
         this.myPeerId = msg.payload.peer_id;
         this.connectionState.set('connected');
 
-        // Populate existing participants
         const existing: Participant[] = (msg.payload.participants || []).map((p: any) => ({
           id: p.id,
           displayName: p.display_name,
@@ -193,7 +274,6 @@ export class WebRTCService {
         }));
         this.participants.set(existing);
 
-        // Initiate WebRTC offer to SFU
         if (this.pc) {
           const offer = await this.pc.createOffer();
           await this.pc.setLocalDescription(offer);
@@ -203,7 +283,6 @@ export class WebRTCService {
       }
 
       case 'offer': {
-        // SFU renegotiation offer (new tracks added)
         if (this.pc) {
           await this.pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp));
           const answer = await this.pc.createAnswer();
@@ -323,7 +402,6 @@ export class WebRTCService {
 
       const screenTrack = screenStream.getVideoTracks()[0];
 
-      // Add screen track to PeerConnection
       if (this.pc) {
         this.screenTrackSender = this.pc.addTrack(screenTrack, screenStream);
         const offer = await this.pc.createOffer();
@@ -379,7 +457,76 @@ export class WebRTCService {
     }
   }
 
+  /**
+   * Meeting Recording (Client-Side Mixed Recording)
+   */
+  startMeetingRecording(): boolean {
+    const streamToRecord = this.screenStream() || this.localStream();
+    if (!streamToRecord) return false;
+
+    try {
+      this.recordedChunks = [];
+      const options = { mimeType: 'video/webm;codecs=vp8,opus' };
+      this.mediaRecorder = new MediaRecorder(
+        streamToRecord,
+        MediaRecorder.isTypeSupported(options.mimeType) ? options : undefined
+      );
+
+      this.mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          this.recordedChunks.push(event.data);
+        }
+      };
+
+      this.mediaRecorder.onstop = () => {
+        const blob = new Blob(this.recordedChunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = `ProLead-Meeting-${this.roomCode || 'call'}-${Date.now()}.webm`;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          document.body.removeChild(a);
+          window.URL.revokeObjectURL(url);
+        }, 100);
+      };
+
+      this.mediaRecorder.start(1000); // 1-second chunks
+      this.isRecording.set(true);
+      this.recordingSeconds = 0;
+      this.recordingTimer = setInterval(() => {
+        this.recordingSeconds++;
+        const mins = String(Math.floor(this.recordingSeconds / 60)).padStart(2, '0');
+        const secs = String(this.recordingSeconds % 60).padStart(2, '0');
+        this.recordingDuration.set(`${mins}:${secs}`);
+      }, 1000);
+
+      return true;
+    } catch (e) {
+      console.error('Failed to start recording:', e);
+      return false;
+    }
+  }
+
+  stopMeetingRecording(): void {
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      this.mediaRecorder.stop();
+    }
+    this.isRecording.set(false);
+    if (this.recordingTimer) {
+      clearInterval(this.recordingTimer);
+      this.recordingTimer = null;
+    }
+  }
+
   leaveRoom(): void {
+    this.stopMeetingRecording();
+    if (this.audioAnimFrame) {
+      cancelAnimationFrame(this.audioAnimFrame);
+      this.audioAnimFrame = null;
+    }
     if (this.localStream()) {
       this.localStream()?.getTracks().forEach(t => t.stop());
       this.localStream.set(null);

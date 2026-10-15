@@ -5,6 +5,8 @@ import (
 	"sync"
 
 	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/nack"
+	"github.com/pion/interceptor/pkg/twcc"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -32,13 +34,16 @@ func NewSFU() (*SFU, error) {
 		return nil, fmt.Errorf("register opus: %w", err)
 	}
 
-	// Register VP8 video codec
+	// Video RTCP feedback with Google REMB, NACK, FIR, and PLI
 	videoRTCPFeedback := []webrtc.RTCPFeedback{
 		{Type: "goog-remb", Parameter: ""},
 		{Type: "ccm", Parameter: "fir"},
 		{Type: "nack", Parameter: ""},
 		{Type: "nack", Parameter: "pli"},
+		{Type: "transport-cc", Parameter: ""},
 	}
+
+	// Register VP8 video codec
 	if err := mediaEngine.RegisterCodec(webrtc.RTPCodecParameters{
 		RTPCodecCapability: webrtc.RTPCodecCapability{
 			MimeType:     webrtc.MimeTypeVP8,
@@ -66,7 +71,32 @@ func NewSFU() (*SFU, error) {
 		return nil, fmt.Errorf("register h264: %w", err)
 	}
 
+	// Register RTP Header Extensions (TWCC, Audio Level, Mid, RID for Simulcast)
+	for _, ext := range []string{
+		"http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01",
+		"urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+		"urn:ietf:params:rtp-hdrext:sdes:mid",
+		"urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id",
+	} {
+		if err := mediaEngine.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: ext}, webrtc.RTPCodecTypeVideo); err != nil {
+			return nil, err
+		}
+	}
+
 	interceptorRegistry := &interceptor.Registry{}
+
+	// Add TWCC responder for bandwidth estimation & congestion control
+	twccResponder, err := twcc.NewSenderInterceptor()
+	if err == nil {
+		interceptorRegistry.Add(twccResponder)
+	}
+
+	// Add NACK interceptor for packet loss recovery
+	nackGenerator, err := nack.NewGeneratorInterceptor()
+	if err == nil {
+		interceptorRegistry.Add(nackGenerator)
+	}
+
 	if err := webrtc.RegisterDefaultInterceptors(mediaEngine, interceptorRegistry); err != nil {
 		return nil, fmt.Errorf("register default interceptors: %w", err)
 	}
@@ -120,4 +150,3 @@ func (s *SFU) CreatePeerConnection() (*webrtc.PeerConnection, error) {
 	}
 	return s.api.NewPeerConnection(config)
 }
-

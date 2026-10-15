@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"prolead-meet/backend/internal/domain/entity"
 	"prolead-meet/backend/internal/domain/repository"
+	"prolead-meet/backend/internal/infrastructure/webhook"
 )
 
 type RoomUsecase interface {
@@ -21,14 +22,20 @@ type RoomUsecase interface {
 }
 
 type roomUsecase struct {
-	roomRepo    repository.RoomRepository
-	projectRepo repository.ProjectRepository
+	roomRepo          repository.RoomRepository
+	projectRepo       repository.ProjectRepository
+	webhookDispatcher webhook.Dispatcher
 }
 
-func NewRoomUsecase(roomRepo repository.RoomRepository, projectRepo repository.ProjectRepository) RoomUsecase {
+func NewRoomUsecase(
+	roomRepo repository.RoomRepository, 
+	projectRepo repository.ProjectRepository,
+	webhookDispatcher webhook.Dispatcher,
+) RoomUsecase {
 	return &roomUsecase{
-		roomRepo:    roomRepo,
-		projectRepo: projectRepo,
+		roomRepo:          roomRepo,
+		projectRepo:       projectRepo,
+		webhookDispatcher: webhookDispatcher,
 	}
 }
 
@@ -66,6 +73,13 @@ func (u *roomUsecase) CreateRoom(ctx context.Context, projectID, title, customCo
 		return nil, fmt.Errorf("could not create room: %w", err)
 	}
 
+	// Dispatch webhook event
+	go func() {
+		if proj, err := u.projectRepo.GetByID(context.Background(), projectID); err == nil && proj.WebhookURL != "" {
+			u.webhookDispatcher.Dispatch(proj.WebhookURL, "room.created", room)
+		}
+	}()
+
 	return room, nil
 }
 
@@ -79,7 +93,19 @@ func (u *roomUsecase) ListRooms(ctx context.Context, projectID string) ([]entity
 }
 
 func (u *roomUsecase) CloseRoom(ctx context.Context, code string) error {
-	return u.roomRepo.Deactivate(ctx, code)
+	err := u.roomRepo.Deactivate(ctx, code)
+	if err == nil {
+		go func() {
+			if room, err := u.roomRepo.GetByCode(context.Background(), code); err == nil {
+				if proj, err := u.projectRepo.GetByID(context.Background(), room.ProjectID); err == nil && proj.WebhookURL != "" {
+					u.webhookDispatcher.Dispatch(proj.WebhookURL, "room.closed", map[string]string{
+						"room_code": code,
+					})
+				}
+			}
+		}()
+	}
+	return err
 }
 
 // generateRoomCode produces a Google Meet style code: "pro-abc-xyz"
