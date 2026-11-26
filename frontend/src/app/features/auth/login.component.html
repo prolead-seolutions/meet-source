@@ -1,0 +1,51 @@
+<div class="auth-page" [attr.data-theme]="themeService.theme()">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="logo-icon">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="23 7 16 12 23 17 23 7"></polygon>
+          <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+        </svg>
+      </div>
+      <div>
+        <h1>ProLead <span>Meet</span></h1>
+        <p>Developer Console &amp; Room Management</p>
+      </div>
+    </div>
+
+    <div class="auth-tabs">
+      <button type="button" [class.active]="mode() === 'login'" (click)="switchMode('login')">Sign In</button>
+      <button type="button" [class.active]="mode() === 'register'" (click)="switchMode('register')">Create Account</button>
+    </div>
+
+    <div class="auth-error" *ngIf="errorMessage()">{{ errorMessage() }}</div>
+
+    <form (ngSubmit)="submit()" class="auth-form">
+      <div class="field" *ngIf="mode() === 'register'">
+        <label for="auth-name">Full Name</label>
+        <input id="auth-name" type="text" [(ngModel)]="name" name="name" placeholder="Jane Doe" required />
+      </div>
+
+      <div class="field">
+        <label for="auth-email">Work Email</label>
+        <input id="auth-email" type="email" [(ngModel)]="email" name="email" placeholder="jane@company.com" required />
+      </div>
+
+      <div class="field">
+        <label for="auth-password">Password</label>
+        <input
+          id="auth-password"
+          type="password"
+          [(ngModel)]="password"
+          name="password"
+          placeholder="Minimum 8 characters"
+          required
+        />
+      </div>
+
+      <button type="submit" class="submit-btn" [disabled]="isLoading()">
+        {{ isLoading() ? 'Please wait...' : (mode() === 'login' ? 'Sign In' : 'Create Account') }}
+      </button>
+    </form>
+  </div>
+</div>

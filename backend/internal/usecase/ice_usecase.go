@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"fmt"
+	"log"
 	"os"
 	"time"
 )
@@ -27,6 +28,10 @@ type iceUsecase struct {
 func NewICEUsecase() ICEUsecase {
 	secret := os.Getenv("TURN_SECRET")
 	if secret == "" {
+		if os.Getenv("PROLEAD_ENV") == "production" {
+			log.Fatal("[ICE] TURN_SECRET must be set in production")
+		}
+		log.Println("[ICE] WARNING: TURN_SECRET not set, using development fallback secret")
 		secret = "prolead_turn_secret_auth_token_2026_xyz"
 	}
 	host := os.Getenv("TURN_HOST")
@@ -53,20 +58,26 @@ func (u *iceUsecase) GetICEServers(userID string) ([]ICEServer, error) {
 	mac.Write([]byte(username))
 	credential := base64.StdEncoding.EncodeToString(mac.Sum(nil))
 
-	return []ICEServer{
+	servers := []ICEServer{
 		{
 			URLs: []string{
 				"stun:stun.l.google.com:19302",
 				"stun:stun1.l.google.com:19302",
 			},
 		},
-		{
+	}
+
+	// Only include TURN server if a real external TURN host is configured
+	if u.turnHost != "" && u.turnHost != "localhost" && u.turnHost != "127.0.0.1" {
+		servers = append(servers, ICEServer{
 			URLs: []string{
 				fmt.Sprintf("turn:%s:3478?transport=udp", u.turnHost),
 				fmt.Sprintf("turn:%s:3478?transport=tcp", u.turnHost),
 			},
 			Username:   username,
 			Credential: credential,
-		},
-	}, nil
+		})
+	}
+
+	return servers, nil
 }

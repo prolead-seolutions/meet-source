@@ -17,6 +17,19 @@ func NewRoomRepository(db *gorm.DB) repository.RoomRepository {
 }
 
 func (r *roomRepository) Create(ctx context.Context, room *entity.Room) error {
+	var existing entity.Room
+	if err := r.db.WithContext(ctx).Where("code = ?", room.Code).First(&existing).Error; err == nil {
+		// Existing room with this code found. Reactivate and update metadata. Gap #6.
+		existing.ProjectID = room.ProjectID
+		existing.Title = room.Title
+		existing.IsActive = true
+		if room.MaxParticipants > 0 {
+			existing.MaxParticipants = room.MaxParticipants
+		}
+		room.ID = existing.ID
+		room.CreatedAt = existing.CreatedAt
+		return r.db.WithContext(ctx).Save(&existing).Error
+	}
 	return r.db.WithContext(ctx).Create(room).Error
 }
 

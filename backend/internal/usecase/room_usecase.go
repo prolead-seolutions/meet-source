@@ -61,12 +61,13 @@ func (u *roomUsecase) CreateRoom(ctx context.Context, projectID, title, customCo
 	}
 
 	room := &entity.Room{
-		ID:        uuid.New().String(),
-		ProjectID: projectID,
-		Code:      code,
-		Title:     title,
-		IsActive:  true,
-		CreatedAt: time.Now().UTC(),
+		ID:              uuid.New().String(),
+		ProjectID:       projectID,
+		Code:            code,
+		Title:           title,
+		IsActive:        true,
+		MaxParticipants: 50,
+		CreatedAt:       time.Now().UTC(),
 	}
 
 	if err := u.roomRepo.Create(ctx, room); err != nil {

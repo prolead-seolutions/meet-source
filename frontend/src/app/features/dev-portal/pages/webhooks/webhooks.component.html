@@ -1,0 +1,130 @@
+<div class="page-view">
+  <section class="content-section">
+    <div class="section-header">
+      <div class="section-title-group">
+        <h3>Webhooks & Event Notifications</h3>
+        <p class="section-desc">Receive real-time signed HTTP POST callbacks whenever meetings begin, end, or participants join.</p>
+      </div>
+      <div class="section-actions">
+        <button 
+          class="btn btn-primary btn-sm" 
+          (click)="runWebhookTest()" 
+          [disabled]="webhookTestLoading() || !state.selectedProject()?.webhook_url"
+        >
+          <span *ngIf="webhookTestLoading()" class="spinner-small"></span>
+          <span>{{ webhookTestLoading() ? 'Dispatching Ping...' : 'Send Test Ping' }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Webhook Endpoint Configuration Status Card -->
+    <div class="webhook-endpoint-card">
+      <div class="endpoint-header">
+        <div class="endpoint-title-wrap">
+          <div class="status-beacon" [class.active]="!!state.selectedProject()?.webhook_url"></div>
+          <div>
+            <h4>Webhook Endpoint URL</h4>
+            <p class="endpoint-desc">Callbacks are dispatched using an HMAC-SHA256 signature in the <code>X-ProLead-Signature</code> header.</p>
+          </div>
+        </div>
+        <span class="ssrf-badge">SSRF Protected</span>
+      </div>
+
+      <div class="endpoint-url-box">
+        <code class="endpoint-url">{{ state.selectedProject()?.webhook_url || 'No webhook endpoint registered for this project.' }}</code>
+        <button *ngIf="state.selectedProject()?.webhook_url" class="btn-copy-code" (click)="state.copyToClipboard(state.selectedProject()?.webhook_url || '', 'Webhook URL copied')">
+          Copy
+        </button>
+      </div>
+
+      <div *ngIf="!state.selectedProject()?.webhook_url" class="empty-webhook-warning">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+        </svg>
+        <span>Add a public HTTPS endpoint in project settings to begin receiving live room and participant events.</span>
+      </div>
+    </div>
+
+    <!-- Webhook Live Test Dispatcher Box -->
+    <div class="webhook-simulator-section">
+      <div class="simulator-card">
+        <div class="simulator-header">
+          <div class="sim-title-group">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            <h4>Live Verification Dispatcher</h4>
+          </div>
+          <span class="sim-hint">Sends a <code>test.ping</code> payload directly to your server</span>
+        </div>
+
+        <!-- Dispatch Results Banner -->
+        <div *ngIf="webhookTestResult() as res" class="webhook-result-card" [class.success]="res.status === 'delivered'" [class.error]="res.status !== 'delivered'">
+          <div class="result-top">
+            <div class="result-status-group">
+              <span class="status-indicator"></span>
+              <strong>Status: {{ res.status | uppercase }}</strong>
+            </div>
+            <span class="result-latency">{{ res.duration_ms }}ms</span>
+          </div>
+          <div class="result-details" *ngIf="res.status_code">
+            <span>HTTP Response Code: <strong>{{ res.status_code }}</strong></span>
+          </div>
+          <div class="result-error" *ngIf="res.error">
+            <span>Error: {{ res.error }}</span>
+          </div>
+        </div>
+
+        <div *ngIf="!webhookTestResult()" class="simulator-prompt">
+          <p>Click "Send Test Ping" above to test your server's endpoint availability and measure roundtrip latency.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Event Catalog Table -->
+    <div class="events-catalog-card">
+      <h4>Supported Event Types</h4>
+      <div class="catalog-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Event</th>
+              <th>Description</th>
+              <th>Payload Parameters</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>room.created</code></td>
+              <td>Fired when a new room is provisioned via API or dashboard.</td>
+              <td><code>room_id, room_code, project_id, timestamp</code></td>
+            </tr>
+            <tr>
+              <td><code>room.closed</code></td>
+              <td>Fired when a room is terminated by the host or API.</td>
+              <td><code>room_code, project_id, duration_seconds</code></td>
+            </tr>
+            <tr>
+              <td><code>participant.joined</code></td>
+              <td>Fired when a caller negotiates WebRTC connection.</td>
+              <td><code>peer_id, display_name, room_code</code></td>
+            </tr>
+            <tr>
+              <td><code>participant.left</code></td>
+              <td>Fired when a caller disconnects from the SFU.</td>
+              <td><code>peer_id, room_code, timestamp</code></td>
+            </tr>
+            <tr>
+              <td><code>meeting.summary_generated</code></td>
+              <td>Fired when post-meeting AI transcripts and action items are compiled.</td>
+              <td><code>room_code, summary, key_decisions, action_items</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+

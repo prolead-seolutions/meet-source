@@ -1,0 +1,42 @@
+<div class="drawer-content">
+  <div class="drawer-header">
+    <h3>In-call messages</h3>
+    <button class="close-btn" (click)="closed.emit()">
+      <span class="material-symbols-outlined">close</span>
+    </button>
+  </div>
+
+  <div class="messages-container">
+    <div class="chat-info-alert">
+      <span class="material-symbols-outlined">info</span>
+      <span>Messages can only be seen by people in the call.</span>
+    </div>
+
+    <div class="chat-bubbles-list">
+      <div
+        class="chat-bubble"
+        *ngFor="let msg of messages()"
+        [class.mine]="msg.senderName === displayName()">
+        <div class="chat-meta">
+          <span class="sender">{{ msg.senderName }}</span>
+          <span class="time">{{ msg.timestamp | date:'shortTime' }}</span>
+        </div>
+        <div class="chat-text">{{ msg.content }}</div>
+      </div>
+      <div #chatBottom></div>
+    </div>
+  </div>
+
+  <div class="chat-input-bar">
+    <input
+      type="text"
+      placeholder="Send a message..."
+      [(ngModel)]="draft"
+      (keyup.enter)="send()"
+      class="form-input"
+    />
+    <button class="btn btn-primary btn-icon" (click)="send()">
+      <span class="material-symbols-outlined">send</span>
+    </button>
+  </div>
+</div>

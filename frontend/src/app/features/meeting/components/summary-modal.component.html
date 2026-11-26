@@ -1,0 +1,32 @@
+<div class="modal-backdrop" *ngIf="visible()" (click)="closed.emit()">
+  <div class="modal-card" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <span class="material-symbols-outlined modal-icon">auto_awesome</span>
+      <h3>AI Meeting Summary</h3>
+      <button class="close-btn" (click)="closed.emit()">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </div>
+
+    <div class="modal-body">
+      <div class="loading-pulse" *ngIf="loading()">
+        <span class="material-symbols-outlined spin">progress_activity</span>
+        <p>Generating summary...</p>
+      </div>
+
+      <div *ngIf="!loading() && summaryData() as sd">
+        <p class="summary-text">{{ sd.summary }}</p>
+        <div class="summary-actions">
+          <button class="btn btn-ghost btn-sm" (click)="closed.emit()">
+            <span class="material-symbols-outlined">close</span>
+            Dismiss
+          </button>
+          <button class="btn btn-primary btn-sm" (click)="closed.emit()">
+            <span class="material-symbols-outlined">download</span>
+            Save to notes
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

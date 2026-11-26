@@ -2,40 +2,160 @@
 :root {
   --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --control-bar-height: 80px;
+}
 
-  /* Color Palette - Premium Dark Theme */
-  --bg-primary: #121418;
-  --bg-secondary: #1a1d24;
-  --bg-surface: #222631;
-  --bg-surface-elevated: #2c3240;
-  --bg-glass: rgba(26, 29, 36, 0.75);
+/* ========================================================================
+   Default Dark Theme Tokens
+   ======================================================================== */
+:root,
+[data-theme="dark"],
+html[data-theme="dark"],
+body[data-theme="dark"],
+.dev-container[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #0a0c12;
+  --bg-primary: #0f121d;
+  --bg-secondary: #141824;
+  --bg-surface: #1b2030;
+  --bg-surface-elevated: #242b40;
+  --bg-card: rgba(18, 22, 34, 0.72);
+  --bg-card-hover: rgba(26, 32, 50, 0.85);
+  --bg-glass: rgba(15, 18, 29, 0.78);
+  --bg-input: rgba(9, 11, 18, 0.65);
+  --bg-sidebar: #0d1019;
+  --bg-topbar: rgba(13, 16, 25, 0.88);
+  --bg-hero: linear-gradient(180deg, rgba(23, 28, 45, 0.7) 0%, rgba(15, 18, 29, 0.5) 100%);
+
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-focus: rgba(99, 102, 241, 0.5);
+  --border-medium: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --border-focus: rgba(99, 102, 241, 0.6);
 
   /* Brand Accents */
-  --primary: #4f46e5;
-  --primary-hover: #4338ca;
-  --primary-glow: rgba(79, 70, 229, 0.35);
+  --primary: #6366f1;
+  --primary-hover: #4f46e5;
+  --primary-gradient: linear-gradient(135deg, #6366f1 0%, #4338ca 100%);
+  --primary-glow: rgba(99, 102, 241, 0.35);
+  --primary-subtle: rgba(99, 102, 241, 0.12);
+  --primary-text: #a5b4fc;
 
   --accent-cyan: #06b6d4;
+  --accent-cyan-subtle: rgba(6, 182, 212, 0.12);
+  --accent-cyan-text: #38bdf8;
+  --accent-cyan-glow: rgba(6, 182, 212, 0.25);
+
   --accent-emerald: #10b981;
+  --accent-emerald-subtle: rgba(16, 185, 129, 0.12);
+  --accent-emerald-text: #34d399;
+  --accent-emerald-glow: rgba(16, 185, 129, 0.25);
+
   --accent-amber: #f59e0b;
+  --accent-amber-subtle: rgba(245, 158, 11, 0.12);
+  --accent-amber-text: #fbbf24;
+
+  --accent-purple: #8b5cf6;
+  --accent-purple-subtle: rgba(139, 92, 246, 0.12);
+  --accent-purple-text: #c084fc;
+
   --accent-danger: #ef4444;
+  --accent-danger-subtle: rgba(239, 68, 68, 0.12);
   --accent-danger-glow: rgba(239, 68, 68, 0.3);
 
   /* Typography */
   --text-main: #f8fafc;
+  --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
   --text-dim: #64748b;
 
   /* Shadows */
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 14px -1px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 12px 30px -4px rgba(0, 0, 0, 0.6);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 4px 16px -2px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 36px -4px rgba(0, 0, 0, 0.65);
   --shadow-glow: 0 0 24px var(--primary-glow);
 
-  /* Google Meet Floating Control Bar Heights */
-  --control-bar-height: 80px;
+  --code-bg: #06070a;
+  --badge-bg: rgba(255, 255, 255, 0.08);
+  --badge-color: #e2e8f0;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.15);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.25);
+}
+
+/* ========================================================================
+   Light Theme Tokens (Stripe / Vercel style)
+   ======================================================================== */
+[data-theme="light"],
+html[data-theme="light"],
+body[data-theme="light"],
+:root[data-theme="light"],
+.dev-container[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #f8fafc;
+  --bg-primary: #ffffff;
+  --bg-secondary: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f8fafc;
+  --bg-glass: rgba(255, 255, 255, 0.94);
+  --bg-input: #ffffff;
+  --bg-sidebar: #ffffff;
+  --bg-topbar: rgba(255, 255, 255, 0.96);
+  --bg-hero: #ffffff;
+
+  --border-subtle: #e2e8f0;
+  --border-medium: #cbd5e1;
+  --border-strong: #94a3b8;
+  --border-focus: rgba(79, 70, 229, 0.6);
+
+  /* Brand Accents - Crisp, punchy contrast on light */
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-gradient: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%);
+  --primary-glow: rgba(79, 70, 229, 0.2);
+  --primary-subtle: #eef2ff;
+  --primary-text: #4f46e5;
+
+  --accent-cyan: #0284c7;
+  --accent-cyan-subtle: #e0f2fe;
+  --accent-cyan-text: #0284c7;
+  --accent-cyan-glow: rgba(2, 132, 199, 0.15);
+
+  --accent-emerald: #059669;
+  --accent-emerald-subtle: #d1fae5;
+  --accent-emerald-text: #047857;
+  --accent-emerald-glow: rgba(5, 150, 105, 0.15);
+
+  --accent-amber: #d97706;
+  --accent-amber-subtle: #fef3c7;
+  --accent-amber-text: #b45309;
+
+  --accent-purple: #7c3aed;
+  --accent-purple-subtle: #f3e8ff;
+  --accent-purple-text: #6d28d9;
+
+  --accent-danger: #dc2626;
+  --accent-danger-subtle: #fee2e2;
+  --accent-danger-glow: rgba(220, 38, 38, 0.15);
+
+  /* Typography */
+  --text-main: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-dim: #94a3b8;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-md: 0 4px 16px -2px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 12px 32px -4px rgba(15, 23, 42, 0.12);
+  --shadow-glow: 0 0 20px rgba(79, 70, 229, 0.15);
+
+  --code-bg: #f1f5f9;
+  --badge-bg: #f1f5f9;
+  --badge-color: #334155;
+  --scrollbar-thumb: #cbd5e1;
+  --scrollbar-thumb-hover: #94a3b8;
 }
 
 * {
@@ -47,12 +167,13 @@
 html, body {
   height: 100%;
   width: 100%;
-  background-color: var(--bg-primary);
+  background-color: var(--bg-app);
   color: var(--text-main);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 h1, h2, h3, h4, .font-heading {
@@ -61,12 +182,21 @@ h1, h2, h3, h4, .font-heading {
   letter-spacing: -0.02em;
 }
 
-/* Material Symbols icon helper */
-.material-symbols-outlined {
+/* Material Symbols Outlined Font Definition with local bundle and CDN fallback */
+@font-face {
   font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url('/fonts/material-symbols-outlined.woff2') format('woff2'),
+       url('https://fonts.gstatic.com/s/materialsymbolsoutlined/v377/kJEhBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oFsI.woff2') format('woff2');
+}
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined' !important;
   font-weight: normal;
   font-style: normal;
-  font-size: 22px;
+  font-size: 24px;
   line-height: 1;
   letter-spacing: normal;
   text-transform: none;
@@ -75,16 +205,21 @@ h1, h2, h3, h4, .font-heading {
   word-wrap: normal;
   direction: ltr;
   vertical-align: middle;
+  font-feature-settings: 'liga' 1;
+  -webkit-font-feature-settings: 'liga';
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 /* Glassmorphism card & container */
 .glass-panel {
-  background: var(--bg-glass);
+  background: var(--bg-card);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Smooth Transitions */
@@ -98,11 +233,11 @@ button, input, select, a {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 10px 20px;
+  padding: 9px 18px;
   border-radius: 10px;
   font-family: var(--font-body);
-  font-size: 0.925rem;
-  font-weight: 500;
+  font-size: 0.88rem;
+  font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
   outline: none;
@@ -110,26 +245,33 @@ button, input, select, a {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%);
+  background: var(--primary-gradient);
   color: #ffffff;
   box-shadow: 0 4px 14px var(--primary-glow);
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 6px 20px var(--primary-glow);
-  filter: brightness(1.1);
+  filter: brightness(1.05);
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 
 .btn-secondary {
-  background: var(--bg-surface);
+  background: var(--bg-surface-elevated);
   color: var(--text-main);
   border-color: var(--border-subtle);
 }
 
-.btn-secondary:hover {
-  background: var(--bg-surface-elevated);
-  border-color: rgba(255, 255, 255, 0.15);
+.btn-secondary:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+  border-color: var(--border-medium);
+  transform: translateY(-1px);
 }
 
 .btn-danger {
@@ -143,25 +285,41 @@ button, input, select, a {
   transform: translateY(-1px);
 }
 
+.btn-sm {
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  border-radius: 8px;
+}
+
 .btn-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.btn-icon:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+  border-color: var(--border-medium);
 }
 
 /* Input Fields */
 .form-input {
   width: 100%;
-  background: var(--bg-surface);
+  background: var(--bg-input);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  padding: 12px 16px;
+  padding: 10px 14px;
   color: var(--text-main);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   outline: none;
   font-family: var(--font-body);
 }
@@ -180,9 +338,9 @@ button, input, select, a {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--scrollbar-thumb);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.25);
+  background: var(--scrollbar-thumb-hover);
 }

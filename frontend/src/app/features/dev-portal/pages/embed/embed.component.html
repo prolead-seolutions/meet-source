@@ -1,0 +1,120 @@
+<div class="page-view">
+  <section class="content-section">
+    <div class="section-header">
+      <div class="section-title-group">
+        <h3>Embed SDK Studio</h3>
+        <p class="section-desc">Customize zero-install HD video calls and generate production-ready HTML or React snippets.</p>
+      </div>
+      <div class="section-actions">
+        <button class="btn btn-primary btn-sm" (click)="state.copyToClipboard(embedSnippetType() === 'html' ? embedSnippet : reactEmbedSnippet, 'Embed code copied')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span>Copy Code</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="studio-layout">
+      <!-- Left Column: Customization Controls -->
+      <div class="studio-sidebar glass-panel">
+        <h4 class="studio-sidebar-title">Configuration Parameters</h4>
+
+        <div class="form-group">
+          <label>Target Room</label>
+          <select [(ngModel)]="embedRoomCode" class="form-input form-select font-mono">
+            <option *ngFor="let r of state.rooms()" [value]="r.code">{{ r.title }} ({{ r.code }})</option>
+            <option *ngIf="state.rooms().length === 0" value="pro-demo-room">pro-demo-room (Default)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Default Participant Name</label>
+          <input type="text" [(ngModel)]="embedParticipantName" class="form-input" placeholder="e.g. Student / Client" />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group half">
+            <label>Theme</label>
+            <select [(ngModel)]="embedTheme" class="form-input form-select">
+              <option value="dark">Dark Theme</option>
+              <option value="light">Light Theme</option>
+            </select>
+          </div>
+          <div class="form-group half">
+            <label>Iframe Height</label>
+            <input type="text" [(ngModel)]="embedIframeHeight" class="form-input" placeholder="650px" />
+          </div>
+        </div>
+
+        <div class="checkbox-group">
+          <label class="checkbox-label">
+            <input type="checkbox" [(ngModel)]="embedMuteAudio" />
+            <span>Mute mic on join by default</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" [(ngModel)]="embedMuteVideo" />
+            <span>Turn off camera on join by default</span>
+          </label>
+        </div>
+
+        <!-- Attach Signed Token Option -->
+        <div class="token-helper-card">
+          <div class="token-helper-text">
+            <strong>Zero-Password Seamless Join</strong>
+            <span>Mint a scoped HMAC-SHA256 participant token so users enter the meeting without credentials.</span>
+          </div>
+          <button class="btn btn-secondary btn-sm" (click)="generateEmbedToken()">
+            {{ embedGeneratedToken() ? 'Token Attached ✓' : 'Attach Signed Token' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Column: Code Snippet & Live Preview -->
+      <div class="studio-main">
+        <!-- Code Snippet Box -->
+        <div class="studio-code-card">
+          <div class="code-tabs-header">
+            <div class="code-tabs">
+              <button class="code-tab" [class.active]="embedSnippetType() === 'html'" (click)="embedSnippetType.set('html')">HTML Iframe</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'react'" (click)="embedSnippetType.set('react')">React Component</button>
+            </div>
+            <button class="btn-copy-code" (click)="state.copyToClipboard(embedSnippetType() === 'html' ? embedSnippet : reactEmbedSnippet, 'Code copied')">
+              Copy Snippet
+            </button>
+          </div>
+          <pre class="code-snippet-box"><code>{{ embedSnippetType() === 'html' ? embedSnippet : reactEmbedSnippet }}</code></pre>
+        </div>
+
+        <!-- Live Interactive Embed Preview -->
+        <div class="studio-preview-card">
+          <div class="preview-header">
+            <div class="preview-header-left">
+              <span class="preview-dot red"></span>
+              <span class="preview-dot yellow"></span>
+              <span class="preview-dot green"></span>
+              <span class="preview-title">Live Interactive Embed Preview</span>
+            </div>
+            <a [href]="rawPreviewUrl" target="_blank" rel="noopener noreferrer" class="preview-external-link">
+              <span>Open in Full Tab</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <line x1="10" y1="14" x2="21" y2="3"></line>
+              </svg>
+            </a>
+          </div>
+          <div class="preview-stage-container">
+            <iframe 
+              [src]="safePreviewUrl" 
+              class="studio-iframe"
+              allow="camera; microphone; display-capture; fullscreen; autoplay"
+            ></iframe>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+

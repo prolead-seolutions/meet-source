@@ -7,6 +7,7 @@ import (
 // Project represents a developer or organizational tenant
 type Project struct {
 	ID           string    `gorm:"primaryKey;size:36" json:"id"`
+	OwnerID      string    `gorm:"index;size:36" json:"owner_id,omitempty"`
 	Name         string    `gorm:"size:255;not null" json:"name"`
 	Organization string    `gorm:"size:255;not null" json:"organization"`
 	WebhookURL   string    `gorm:"size:500" json:"webhook_url,omitempty"`

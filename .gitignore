@@ -1,0 +1,51 @@
+# OS and Editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.sublime-workspace
+*.swp
+*.swo
+
+# Go Backend compiled outputs & artifacts
+backend/bin/
+backend/*.exe
+backend/*.test
+server.log
+backend/server.log
+*.log
+
+# Database files & Write-Ahead Logs
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+backend/prolead.db*
+backend/*.db*
+
+# Dev keys & secrets
+.prolead_dev_key
+backend/.prolead_dev_key
+*.env
+.env.*
+!.env.example
+deploy/certs/*.pem
+deploy/certs/*.key
+
+# Frontend build outputs and Node dependencies
+frontend/dist/
+frontend/node_modules/
+node_modules/
+.angular/cache
+dist/
+tmp/
+out-tsc/
+bazel-out/
+frontend/test-results/
+frontend/playwright-report/
+

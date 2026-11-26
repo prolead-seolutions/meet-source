@@ -1,0 +1,63 @@
+<div class="drawer-content">
+  <div class="drawer-header">
+    <h3>People ({{ totalCount() }})</h3>
+    <button class="close-btn" (click)="closed.emit()">
+      <span class="material-symbols-outlined">close</span>
+    </button>
+  </div>
+
+  <div class="invite-banner">
+    <button class="btn btn-secondary btn-large" (click)="shareInvite.emit()">
+      <span class="material-symbols-outlined">person_add</span>
+      Share invite link
+    </button>
+  </div>
+
+  <div class="attendees-list">
+    <div class="attendee-item">
+      <div class="attendee-avatar">{{ displayName()[0] }}</div>
+      <div class="attendee-name">
+        <span>{{ displayName() }} (You)</span>
+        <span class="host-tag" *ngIf="isHost()">Host</span>
+      </div>
+      <div class="attendee-icons">
+        <span class="material-symbols-outlined" [class.muted]="isLocalAudioMuted()">
+          {{ isLocalAudioMuted() ? 'mic_off' : 'mic' }}
+        </span>
+      </div>
+    </div>
+
+    <div class="attendee-item" *ngFor="let p of participants()">
+      <div class="attendee-avatar">{{ p.displayName[0] }}</div>
+      <div class="attendee-name">
+        <span>{{ p.displayName }}</span>
+        <span class="screen-share-tag" *ngIf="p.isScreenSharing">Sharing</span>
+        <span class="hand-raised-tag" *ngIf="p.isHandRaised">✋ Raised</span>
+      </div>
+      <div class="attendee-icons">
+        <span class="material-symbols-outlined" [class.muted]="p.isAudioMuted">
+          {{ p.isAudioMuted ? 'mic_off' : 'mic' }}
+        </span>
+        <ng-container *ngIf="isHost()">
+          <button class="host-action-btn" title="Mute participant" (click)="mutePeer.emit(p.id)">
+            <span class="material-symbols-outlined">mic_off</span>
+          </button>
+          <button class="host-action-btn danger" title="Remove participant" (click)="kickPeer.emit({ id: p.id, name: p.displayName })">
+            <span class="material-symbols-outlined">person_remove</span>
+          </button>
+        </ng-container>
+      </div>
+    </div>
+  </div>
+
+  <div class="host-danger-zone" *ngIf="isHost()">
+    <button class="btn btn-ghost mute-all-btn" (click)="muteAll.emit()">
+      <span class="material-symbols-outlined">mic_off</span>
+      Mute All
+    </button>
+    <button class="btn btn-danger end-all-btn" (click)="endAll.emit()">
+      <span class="material-symbols-outlined">call_end</span>
+      End for All
+    </button>
+  </div>
+</div>

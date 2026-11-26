@@ -8,36 +8,65 @@ import (
 	"prolead-meet/backend/internal/delivery/http/handler"
 	"prolead-meet/backend/internal/delivery/http/middleware"
 	"prolead-meet/backend/internal/delivery/ws"
+	"prolead-meet/backend/internal/usecase"
 )
 
 type Router struct {
+	authHandler    *handler.AuthHandler
 	projectHandler *handler.ProjectHandler
 	apiKeyHandler  *handler.APIKeyHandler
+	tokenHandler   *handler.TokenHandler
 	roomHandler    *handler.RoomHandler
 	iceHandler     *handler.ICEHandler
+	aiHandler      *handler.AIHandler
 	hub            *ws.Hub
+	authMiddleware *middleware.AuthMiddleware
 }
 
 func NewRouter(
 	projectHandler *handler.ProjectHandler,
 	apiKeyHandler *handler.APIKeyHandler,
+	tokenHandler *handler.TokenHandler,
 	roomHandler *handler.RoomHandler,
 	iceHandler *handler.ICEHandler,
+	aiHandler *handler.AIHandler,
 	hub *ws.Hub,
+	apiKeyUsecase usecase.APIKeyUsecase,
+	authOpts ...any,
 ) *Router {
+	// Gap #8: wire roomHandler closure hook to ws.Hub so live calls are terminated
+	roomHandler.OnRoomClosed = hub.CloseRoom
+
+	var authHandler *handler.AuthHandler
+	var authUsecase usecase.AuthUsecase
+	for _, opt := range authOpts {
+		switch v := opt.(type) {
+		case *handler.AuthHandler:
+			authHandler = v
+		case usecase.AuthUsecase:
+			authUsecase = v
+		}
+	}
+
 	return &Router{
+		authHandler:    authHandler,
 		projectHandler: projectHandler,
 		apiKeyHandler:  apiKeyHandler,
+		tokenHandler:   tokenHandler,
 		roomHandler:    roomHandler,
 		iceHandler:     iceHandler,
+		aiHandler:      aiHandler,
 		hub:            hub,
+		authMiddleware: middleware.NewAuthMiddleware(apiKeyUsecase, authUsecase),
 	}
 }
 
 func (rt *Router) SetupRoutes() http.Handler {
 	mux := http.NewServeMux()
+	rateLimiter := middleware.NewIPRateLimiter(30, 60)      // Gap #7: 30 req/sec, burst 60
+	authRateLimiter := middleware.NewIPRateLimiter(0.2, 5) // Strict brute-force limit on login/register
 
-	// Health Check
+	// Health Check (public)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -47,7 +76,7 @@ func (rt *Router) SetupRoutes() http.Handler {
 		})
 	})
 
-	// WebSocket Signaling endpoint
+	// WebSocket Signaling endpoint (auth handled inside ServeWS itself — Fix #1)
 	mux.HandleFunc("/ws", rt.hub.ServeWS)
 
 	// API v1 Routing
@@ -55,7 +84,6 @@ func (rt *Router) SetupRoutes() http.Handler {
 		path := strings.Trim(r.URL.Path, "/")
 		parts := strings.Split(path, "/")
 
-		// /api/v1/...
 		if len(parts) < 3 {
 			http.NotFound(w, r)
 			return
@@ -64,65 +92,111 @@ func (rt *Router) SetupRoutes() http.Handler {
 		resource := parts[2]
 
 		switch resource {
+		case "auth":
+			if rt.authHandler == nil || len(parts) < 4 {
+				http.NotFound(w, r)
+				return
+			}
+			switch parts[3] {
+			case "register":
+				authRateLimiter.RateLimit(http.HandlerFunc(rt.authHandler.Register)).ServeHTTP(w, r)
+				return
+			case "login":
+				authRateLimiter.RateLimit(http.HandlerFunc(rt.authHandler.Login)).ServeHTTP(w, r)
+				return
+			case "me":
+				rt.authMiddleware.RequireUserSession(rt.authHandler.Me).ServeHTTP(w, r)
+				return
+			}
+
 		case "projects":
 			if len(parts) == 3 {
-				// /api/v1/projects
 				switch r.Method {
 				case http.MethodPost:
-					rt.projectHandler.Create(w, r)
+					rt.authMiddleware.RequireAPIKey(rt.projectHandler.Create).ServeHTTP(w, r)
 				case http.MethodGet:
-					rt.projectHandler.List(w, r)
+					rt.authMiddleware.RequireAPIKey(rt.projectHandler.List).ServeHTTP(w, r)
 				default:
 					http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 				}
 				return
 			}
 
-			// /api/v1/projects/{id} or /api/v1/projects/{id}/keys
+			// /api/v1/projects/{id}/keys
 			if len(parts) >= 5 && parts[4] == "keys" {
-				rt.apiKeyHandler.HandleProjectKeys(w, r)
+				rt.authMiddleware.RequireAPIKey(rt.apiKeyHandler.HandleProjectKeys).ServeHTTP(w, r)
+				return
+			}
+
+			// /api/v1/projects/{id}/tokens
+			if len(parts) >= 5 && parts[4] == "tokens" {
+				rt.authMiddleware.RequireAPIKey(rt.tokenHandler.Generate).ServeHTTP(w, r)
+				return
+			}
+
+			// /api/v1/projects/{id}/webhooks/test
+			if len(parts) >= 6 && parts[4] == "webhooks" && parts[5] == "test" {
+				rt.authMiddleware.RequireAPIKey(rt.projectHandler.TestWebhook).ServeHTTP(w, r)
 				return
 			}
 
 			if len(parts) == 4 {
-				rt.projectHandler.GetByID(w, r)
+				rt.authMiddleware.RequireAPIKey(rt.projectHandler.GetByID).ServeHTTP(w, r)
 				return
 			}
 
 		case "keys":
-			// /api/v1/keys/{id}
+			// /api/v1/keys/{id} DELETE
 			if len(parts) == 4 && r.Method == http.MethodDelete {
-				rt.apiKeyHandler.Revoke(w, r)
+				rt.authMiddleware.RequireAPIKey(rt.apiKeyHandler.Revoke).ServeHTTP(w, r)
 				return
 			}
 
 		case "rooms":
 			if len(parts) == 3 {
-				// /api/v1/rooms
 				switch r.Method {
 				case http.MethodPost:
-					rt.roomHandler.Create(w, r)
+					rt.authMiddleware.RequireAPIKey(rt.roomHandler.Create).ServeHTTP(w, r)
 				case http.MethodGet:
-					rt.roomHandler.List(w, r)
+					rt.authMiddleware.RequireAPIKey(rt.roomHandler.List).ServeHTTP(w, r)
 				default:
 					http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 				}
 				return
 			}
 
+			// /api/v1/rooms/{code}/close — Fix #14: room close endpoint
+			if len(parts) >= 5 && parts[4] == "close" {
+				rt.authMiddleware.RequireAPIKey(rt.roomHandler.Close).ServeHTTP(w, r)
+				return
+			}
+
 			if len(parts) == 4 {
-				// /api/v1/rooms/{code}
+				if r.Method == http.MethodDelete {
+					// Fix #14: DELETE /api/v1/rooms/{code}
+					rt.authMiddleware.RequireAPIKey(rt.roomHandler.Close).ServeHTTP(w, r)
+					return
+				}
+				// GET /api/v1/rooms/{code} — public for lobby preview
 				rt.roomHandler.GetByCode(w, r)
 				return
 			}
 
 		case "ice-servers":
+			// Public — ICE servers are needed before auth during join
 			rt.iceHandler.GetServers(w, r)
 			return
+
+		case "meetings":
+			if len(parts) >= 4 && parts[3] == "summary" {
+				// Fix #5: AI summary requires auth
+				rt.authMiddleware.RequireAPIKey(rt.aiHandler.GenerateSummary).ServeHTTP(w, r)
+				return
+			}
 		}
 
 		http.NotFound(w, r)
 	})
 
-	return middleware.EnableCORS(mux)
+	return middleware.EnableCORS(rateLimiter.RateLimit(mux))
 }

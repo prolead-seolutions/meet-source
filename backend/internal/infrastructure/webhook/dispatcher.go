@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log"
+	"net"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -34,12 +38,45 @@ type dispatchJob struct {
 	event Event
 }
 
+// NewSafeHTTPClient returns an HTTP client whose DialContext blocks loopback and private network IPs.
+func NewSafeHTTPClient(timeout time.Duration) *http.Client {
+	safeTransport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+			if err != nil {
+				return nil, err
+			}
+			for _, ip := range ips {
+				if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+					return nil, errors.New("SSRF protection: webhook target resolved to restricted internal/private IP")
+				}
+			}
+			dialer := &net.Dialer{Timeout: 5 * time.Second}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+		},
+	}
+
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: safeTransport,
+	}
+}
+
 func NewDispatcher(secret string, bufferSize int) Dispatcher {
 	if secret == "" {
+		if os.Getenv("PROLEAD_ENV") == "production" {
+			log.Fatal("[Webhook] WEBHOOK_SECRET must be set in production")
+		}
+		log.Println("[Webhook] WARNING: WEBHOOK_SECRET not set, using development fallback secret")
 		secret = "prolead_webhook_default_secret"
 	}
+
 	d := &asyncDispatcher{
-		client: &http.Client{Timeout: 10 * time.Second},
+		client: NewSafeHTTPClient(10 * time.Second),
 		queue:  make(chan dispatchJob, bufferSize),
 		secret: secret,
 	}
@@ -57,8 +94,9 @@ func (d *asyncDispatcher) Dispatch(webhookURL string, eventType string, data any
 		return
 	}
 
+	// Fix #3: use crypto/rand for unpredictable event IDs
 	event := Event{
-		ID:        hex.EncodeToString(randomBytes(12)),
+		ID:        secureRandomHex(12),
 		Type:      eventType,
 		Timestamp: time.Now().UTC(),
 		Data:      data,
@@ -83,34 +121,52 @@ func (d *asyncDispatcher) send(webhookURL string, event Event) {
 		return
 	}
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, webhookURL, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "ProLead-Meet-Webhook/1.0")
-	req.Header.Set("X-ProLead-Event", event.Type)
-
 	// Sign payload with HMAC-SHA256
 	h := hmac.New(sha256.New, []byte(d.secret))
 	h.Write(bodyBytes)
-	signature := hex.EncodeToString(h.Sum(nil))
-	req.Header.Set("X-ProLead-Signature", signature)
+	signature := "sha256=" + hex.EncodeToString(h.Sum(nil))
 
-	resp, err := d.client.Do(req)
-	if err != nil {
-		log.Printf("[Webhook] Failed to deliver event %s to %s: %v", event.Type, webhookURL, err)
-		return
+	maxRetries := 3
+	backoff := 500 * time.Millisecond
+
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, webhookURL, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return
+		}
+
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "ProLead-Meet-Webhook/1.0")
+		req.Header.Set("X-ProLead-Event", event.Type)
+		req.Header.Set("X-ProLead-Event-ID", event.ID)
+		req.Header.Set("X-ProLead-Signature", signature)
+
+		resp, err := d.client.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				log.Printf("[Webhook] Delivered event %s to %s (Status: %d, attempt %d)", event.Type, webhookURL, resp.StatusCode, attempt)
+				return
+			}
+			log.Printf("[Webhook] Attempt %d failed for %s (Status: %d)", attempt, webhookURL, resp.StatusCode)
+		} else {
+			log.Printf("[Webhook] Attempt %d error for %s: %v", attempt, webhookURL, err)
+		}
+
+		if attempt < maxRetries {
+			time.Sleep(backoff)
+			backoff *= 2
+		}
 	}
-	_ = resp.Body.Close()
-	log.Printf("[Webhook] Delivered event %s to %s (Status: %d)", event.Type, webhookURL, resp.StatusCode)
+	log.Printf("[Webhook] Event %s permanently failed delivery to %s after %d attempts", event.Type, webhookURL, maxRetries)
 }
 
-func randomBytes(n int) []byte {
+// secureRandomHex returns n cryptographically random bytes encoded as hex. Fix #3.
+func secureRandomHex(n int) string {
 	b := make([]byte, n)
-	for i := range b {
-		b[i] = byte(i * 31)
+	if _, err := rand.Read(b); err != nil {
+		// Fallback: time-based (still better than deterministic loop)
+		return hex.EncodeToString([]byte(time.Now().String()))[:n*2]
 	}
-	return b
+	return hex.EncodeToString(b)
 }

@@ -1,0 +1,269 @@
+<div class="keys-page">
+  <div class="keys-container">
+    <div class="section-header">
+      <div class="section-title-group">
+        <h3>API Keys & Authentication</h3>
+        <p class="section-desc">Authenticate backend REST services, sign webhooks, and issue scoped participant tokens.</p>
+      </div>
+      <div class="section-actions">
+        <button class="btn btn-secondary btn-sm" (click)="openTokenModal()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          <span>Issue Participant Token</span>
+        </button>
+        <button class="btn btn-primary btn-sm" (click)="showNewKeyModal.set(true)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>+ Generate New Key</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- API Keys Table (When Keys Exist) -->
+    <div class="table-container" *ngIf="state.apiKeys().length > 0; else noKeys">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Key Name</th>
+            <th>Key Prefix</th>
+            <th>Role</th>
+            <th>Created</th>
+            <th>Status</th>
+            <th class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let key of state.apiKeys()">
+            <td class="key-name-cell">
+              <div class="key-name">{{ key.name }}</div>
+              <div class="key-id-sub">{{ key.id }}</div>
+            </td>
+            <td>
+              <div class="code-pill">
+                <code>{{ key.key_prefix }}</code>
+                <button class="mini-copy-btn" (click)="state.copyToClipboard(key.key_prefix, 'Key prefix copied')" title="Copy prefix">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </td>
+            <td>
+              <span class="role-badge" [class.admin]="key.role === 'admin'">{{ key.role }}</span>
+            </td>
+            <td class="date-cell">{{ key.created_at | date:'MMM d, y, h:mm a' }}</td>
+            <td>
+              <span class="status-indicator" [class.active]="key.is_active">
+                <span class="dot"></span>
+                {{ key.is_active ? 'Active' : 'Revoked' }}
+              </span>
+            </td>
+            <td class="text-right">
+              <button 
+                *ngIf="key.is_active" 
+                class="btn-action-danger" 
+                (click)="revokeKey(key.id)"
+                title="Revoke Key"
+              >
+                Revoke
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Empty State (When No Keys) -->
+    <ng-template #noKeys>
+      <div class="empty-keys-card">
+        <div class="empty-keys-icon">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="7.5" cy="7.5" r="4.5"></circle>
+            <path d="M21 2l-2 2m-1-1l-3 3m-2-2l-2 2m-2-2l-2 2M3 21l3-3m0 0l4-4"></path>
+          </svg>
+        </div>
+        <h4>No API Keys Generated Yet</h4>
+        <p>Generate scoped API keys to authenticate your backend services, automate room provisioning, and dispatch webhooks.</p>
+        <button class="btn btn-primary" (click)="showNewKeyModal.set(true)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>Generate First API Key</span>
+        </button>
+      </div>
+    </ng-template>
+
+    <!-- Security & Scoped Tokens Card -->
+    <div class="security-card">
+      <div class="security-header">
+        <div class="security-icon-badge">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+        </div>
+        <div class="security-title-group">
+          <h4>Client-Side Safe: Scoped Participant Tokens</h4>
+          <p>Never expose secret API keys in browser JavaScript or mobile client code.</p>
+        </div>
+      </div>
+      <div class="security-body">
+        <p>
+          Instead of sharing your raw API key, your server calls 
+          <code>POST /api/v1/projects/{{ state.selectedProject()?.id || ':id' }}/tokens</code> 
+          to mint HMAC-SHA256 signed participant tokens (<code>plt_...</code>) scoped to a specific room, display name, and expiration TTL.
+        </p>
+        <div class="security-actions">
+          <button class="btn btn-secondary btn-sm" (click)="openTokenModal()">Mint Sample Token &rarr;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Generate API Key -->
+  <div class="modal-backdrop" *ngIf="showNewKeyModal()">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon-badge cyan">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="7.5" cy="7.5" r="4.5"></circle>
+            <path d="M21 2l-2 2m-1-1l-3 3m-2-2l-2 2m-2-2l-2 2M3 21l3-3m0 0l4-4"></path>
+          </svg>
+        </div>
+        <div>
+          <h3>Generate API Key</h3>
+          <p class="modal-subtitle">Issue a cryptographically secure key for backend services and webhooks.</p>
+        </div>
+      </div>
+
+      <div *ngIf="!revealedRawKey()">
+        <div class="form-group">
+          <label>Key Name / Description</label>
+          <input type="text" [(ngModel)]="newKeyName" class="form-input" placeholder="e.g. Production Backend" autofocus />
+        </div>
+
+        <div class="form-group">
+          <label>Permission Role</label>
+          <select [(ngModel)]="newKeyRole" class="form-input form-select">
+            <option value="admin">Admin (Full permissions: room provisioning, key minting & webhooks)</option>
+            <option value="moderator">Moderator (Room creation & session termination)</option>
+            <option value="readonly">Read-Only (Metrics and audit queries)</option>
+          </select>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-secondary" (click)="showNewKeyModal.set(false)">Cancel</button>
+          <button class="btn btn-primary" (click)="generateKey()">Generate Secret Key</button>
+        </div>
+      </div>
+
+      <!-- Revealed Key (Once-Only Warning) -->
+      <div *ngIf="revealedRawKey() as rawKey" class="revealed-key-flow">
+        <div class="warning-callout">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <div>
+            <strong>Save your secret key now!</strong>
+            <p>For security reasons, this raw key will never be displayed again.</p>
+          </div>
+        </div>
+
+        <div class="raw-key-box">
+          <code class="raw-key-text">{{ rawKey }}</code>
+          <button class="btn-copy-code" (click)="state.copyToClipboard(rawKey, 'Secret Key copied to clipboard')">Copy</button>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-primary" (click)="showNewKeyModal.set(false); revealedRawKey.set(null)">I Have Saved It</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Issue Scoped Participant Token -->
+  <div class="modal-backdrop" *ngIf="showTokenModal()">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon-badge emerald">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </div>
+        <div>
+          <h3>Issue Participant Join Token</h3>
+          <p class="modal-subtitle">Generate an ephemeral HMAC-SHA256 token without revealing secret API keys.</p>
+        </div>
+      </div>
+
+      <div *ngIf="!generatedParticipantToken()">
+        <div class="form-group">
+          <label>Target Room Code</label>
+          <input type="text" [(ngModel)]="tokenRoomCode" class="form-input font-mono" placeholder="e.g. pro-xyz" autofocus />
+        </div>
+
+        <div class="form-group">
+          <label>Participant Display Name</label>
+          <input type="text" [(ngModel)]="tokenParticipantName" class="form-input" placeholder="e.g. Jane Doe" />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group half">
+            <label>Permission Role</label>
+            <select [(ngModel)]="tokenRole" class="form-input form-select">
+              <option value="speaker">Speaker (Audio + Video + Chat)</option>
+              <option value="listener">Listener (Listen Only)</option>
+              <option value="host">Host (Co-host moderation)</option>
+            </select>
+          </div>
+          <div class="form-group half">
+            <label>Token Validity (TTL)</label>
+            <select [(ngModel)]="tokenTTLHours" class="form-input form-select">
+              <option [ngValue]="1">1 Hour</option>
+              <option [ngValue]="2">2 Hours (Default)</option>
+              <option [ngValue]="8">8 Hours</option>
+              <option [ngValue]="24">24 Hours</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-secondary" (click)="showTokenModal.set(false)">Cancel</button>
+          <button class="btn btn-primary" (click)="generateParticipantToken()">Mint Token</button>
+        </div>
+      </div>
+
+      <!-- Generated Token Details -->
+      <div *ngIf="generatedParticipantToken() as token" class="token-result-container">
+        <div class="token-box">
+          <label class="token-label">Participant Signed Token</label>
+          <div class="token-row">
+            <code class="token-code">{{ token }}</code>
+            <button class="btn btn-primary btn-sm" (click)="state.copyToClipboard(token, 'Token copied')">Copy</button>
+          </div>
+        </div>
+
+        <div class="token-box">
+          <label class="token-label">Direct Authenticated URL</label>
+          <div class="token-row">
+            <code class="token-code">{{ tokenJoinUrl }}</code>
+            <button class="btn btn-secondary btn-sm" (click)="state.copyToClipboard(tokenJoinUrl, 'Direct Join Link copied')">Copy URL</button>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-secondary" (click)="showTokenModal.set(false); generatedParticipantToken.set(null)">Done</button>
+          <a [href]="tokenJoinUrl" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Open Meeting in New Tab</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -18,6 +18,7 @@ type APIKeyUsecase interface {
 	GenerateKey(ctx context.Context, projectID, name, role string) (rawKey string, apiKey *entity.APIKey, err error)
 	ValidateKey(ctx context.Context, rawKey string) (*entity.APIKey, error)
 	ListKeys(ctx context.Context, projectID string) ([]entity.APIKey, error)
+	GetKeyByID(ctx context.Context, id string) (*entity.APIKey, error)
 	RevokeKey(ctx context.Context, id string) error
 }
 
@@ -104,6 +105,10 @@ func (u *apiKeyUsecase) ValidateKey(ctx context.Context, rawKey string) (*entity
 
 func (u *apiKeyUsecase) ListKeys(ctx context.Context, projectID string) ([]entity.APIKey, error) {
 	return u.keyRepo.ListByProject(ctx, projectID)
+}
+
+func (u *apiKeyUsecase) GetKeyByID(ctx context.Context, id string) (*entity.APIKey, error) {
+	return u.keyRepo.GetByID(ctx, id)
 }
 
 func (u *apiKeyUsecase) RevokeKey(ctx context.Context, id string) error {

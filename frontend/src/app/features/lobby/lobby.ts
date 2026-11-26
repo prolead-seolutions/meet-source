@@ -28,6 +28,12 @@ export class LobbyComponent implements OnInit, AfterViewInit, OnDestroy {
   isCamOn = signal<boolean>(true);
   toastMessage = signal<string | null>(null);
 
+  // Gap #8: Media device signals
+  videoDevices = signal<MediaDeviceInfo[]>([]);
+  audioDevices = signal<MediaDeviceInfo[]>([]);
+  selectedCameraId = '';
+  selectedMicId = '';
+
   ngOnInit(): void {
     const code = this.route.snapshot.paramMap.get('code') || '';
     this.roomCode.set(code);
@@ -48,6 +54,11 @@ export class LobbyComponent implements OnInit, AfterViewInit, OnDestroy {
 
   async ngAfterViewInit(): Promise<void> {
     await this.startMediaPreview();
+    const devices = await this.webrtc.getMediaDevices();
+    this.videoDevices.set(devices.videoInputs);
+    this.audioDevices.set(devices.audioInputs);
+    if (devices.videoInputs.length > 0) this.selectedCameraId = devices.videoInputs[0].deviceId;
+    if (devices.audioInputs.length > 0) this.selectedMicId = devices.audioInputs[0].deviceId;
   }
 
   async startMediaPreview(): Promise<void> {
@@ -55,6 +66,19 @@ export class LobbyComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.previewVideo?.nativeElement) {
       this.previewVideo.nativeElement.srcObject = stream;
     }
+  }
+
+  async onCameraChange(deviceId: string): Promise<void> {
+    this.selectedCameraId = deviceId;
+    await this.webrtc.switchCamera(deviceId);
+    if (this.previewVideo?.nativeElement) {
+      this.previewVideo.nativeElement.srcObject = this.webrtc.localStream();
+    }
+  }
+
+  async onMicChange(deviceId: string): Promise<void> {
+    this.selectedMicId = deviceId;
+    await this.webrtc.switchMicrophone(deviceId);
   }
 
   toggleMic(): void {
@@ -67,6 +91,13 @@ export class LobbyComponent implements OnInit, AfterViewInit, OnDestroy {
     this.isCamOn.set(active);
   }
 
+  setBlur(mode: 'none' | 'blur' | 'heavy'): void {
+    this.webrtc.setBackgroundBlur(mode);
+    if (this.previewVideo?.nativeElement) {
+      this.previewVideo.nativeElement.srcObject = this.webrtc.localStream();
+    }
+  }
+
   async joinMeeting(): Promise<void> {
     if (!this.displayName.trim()) {
       this.displayName = 'Guest User';
@@ -74,10 +105,13 @@ export class LobbyComponent implements OnInit, AfterViewInit, OnDestroy {
     localStorage.setItem('prolead_display_name', this.displayName);
 
     this.isJoining.set(true);
+    const currentApiKey = this.route.snapshot.queryParamMap.get('api_key') || localStorage.getItem('prolead_api_key') || undefined;
+    const queryParams: any = { name: this.displayName };
+    if (currentApiKey) {
+      queryParams.api_key = currentApiKey;
+    }
     // Proceed to live meeting room view
-    this.router.navigate(['/room', this.roomCode()], {
-      queryParams: { name: this.displayName }
-    });
+    this.router.navigate(['/room', this.roomCode()], { queryParams });
   }
 
   copyMeetingLink(): void {
@@ -88,7 +122,10 @@ export class LobbyComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    // If user navigates away without joining, stop preview tracks
-    // (If they join, the meeting component uses the existing local stream)
+    // Fix #21: stop camera/mic tracks if user navigates away without clicking "Join"
+    if (!this.isJoining()) {
+      this.webrtc.localStream()?.getTracks().forEach(t => t.stop());
+      this.webrtc.localStream.set(null);
+    }
   }
 }

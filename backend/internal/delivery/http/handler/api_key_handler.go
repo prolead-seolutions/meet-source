@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"prolead-meet/backend/internal/delivery/http/middleware"
 	"prolead-meet/backend/internal/domain/entity"
 	"prolead-meet/backend/internal/usecase"
 )
@@ -36,11 +37,32 @@ func (h *APIKeyHandler) HandleProjectKeys(w http.ResponseWriter, r *http.Request
 	}
 	projectID := parts[3]
 
+	// Fix #1: BOLA authorization check — only project owners or master admins can view/generate keys
+	callerKey, hasKey := middleware.GetAuthenticatedKey(r.Context())
+	authPID := middleware.GetAuthenticatedProjectID(r.Context())
+	if authPID != "" && authPID != projectID {
+		if !hasKey || callerKey.Role != "admin" {
+			http.Error(w, `{"error":"unauthorized: cannot access foreign project keys"}`, http.StatusForbidden)
+			return
+		}
+	}
+
 	switch r.Method {
 	case http.MethodPost:
+		// Only admin keys can generate new API keys
+		if hasKey && callerKey.Role != "admin" {
+			http.Error(w, `{"error":"forbidden: admin privileges required to generate API keys"}`, http.StatusForbidden)
+			return
+		}
+
 		var req generateKeyReq
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		rawKey, apiKey, err := h.keyUsecase.GenerateKey(r.Context(), projectID, req.Name, req.Role)
+		role := req.Role
+		if role == "" {
+			role = "admin"
+		}
+
+		rawKey, apiKey, err := h.keyUsecase.GenerateKey(r.Context(), projectID, req.Name, role)
 		if err != nil {
 			http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadRequest)
 			return
@@ -80,6 +102,28 @@ func (h *APIKeyHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	keyID := parts[3]
+
+	callerKey, hasKey := middleware.GetAuthenticatedKey(r.Context())
+	if hasKey && callerKey.Role != "admin" {
+		http.Error(w, `{"error":"forbidden: admin privileges required to revoke keys"}`, http.StatusForbidden)
+		return
+	}
+
+	// Gap #6: BOLA check — verify the target key belongs to caller's project
+	authPID := middleware.GetAuthenticatedProjectID(r.Context())
+	if authPID != "" {
+		targetKey, err := h.keyUsecase.GetKeyByID(r.Context(), keyID)
+		if err != nil {
+			http.Error(w, `{"error":"key not found"}`, http.StatusNotFound)
+			return
+		}
+		// Only allow if caller is in the same project or is a master admin (no project context)
+		isMasterAdmin := hasKey && callerKey.Role == "admin" && callerKey.ProjectID == authPID
+		if targetKey.ProjectID != authPID && !isMasterAdmin {
+			http.Error(w, `{"error":"forbidden: cannot revoke keys from another project"}`, http.StatusForbidden)
+			return
+		}
+	}
 
 	if err := h.keyUsecase.RevokeKey(r.Context(), keyID); err != nil {
 		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusInternalServerError)

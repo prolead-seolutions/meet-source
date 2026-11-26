@@ -1,9 +1,11 @@
 package sfu
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,13 +29,23 @@ type Peer struct {
 	IsAudioMuted    bool
 	IsVideoMuted    bool
 	IsScreenSharing bool
+	IsListener      bool
 
 	OnNegotiationNeeded func(offer webrtc.SessionDescription)
+
+	HandshakeComplete  bool
+	needsRenegotiation bool
+	renegMu            sync.Mutex
+
+	// Fix #9: context for stopping goroutines cleanly
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	mu sync.RWMutex
 }
 
 func NewPeer(id, displayName, roomCode string, pc *webrtc.PeerConnection, room *Room) *Peer {
+	ctx, cancel := context.WithCancel(context.Background())
 	p := &Peer{
 		ID:              id,
 		DisplayName:     displayName,
@@ -42,23 +54,45 @@ func NewPeer(id, displayName, roomCode string, pc *webrtc.PeerConnection, room *
 		Room:            room,
 		publishedTracks: make(map[string]*webrtc.TrackLocalStaticRTP),
 		senders:         make(map[string]*webrtc.RTPSender),
+		ctx:             ctx,
+		cancel:          cancel,
 	}
 
 	p.setupHandlers()
 	return p
 }
 
+// TrackKey builds a unique identifier for a published track, preserving simulcast RID layers when present.
+func TrackKey(trackID, rid string) string {
+	if rid != "" {
+		return trackID + ":" + rid
+	}
+	return trackID
+}
+
 func (p *Peer) setupHandlers() {
 	// Handle remote incoming tracks from this peer (publisher)
 	p.PC.OnTrack(func(remoteTrack *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
-		log.Printf("[SFU] Peer %s published track: ID=%s, Kind=%s, Codec=%s, StreamID=%s",
-			p.ID, remoteTrack.ID(), remoteTrack.Kind().String(), remoteTrack.Codec().MimeType, remoteTrack.StreamID())
+		if p.IsListener {
+			log.Printf("[SFU] Ignoring track %s from listener peer %s", remoteTrack.ID(), p.ID)
+			return
+		}
+		trackKey := TrackKey(remoteTrack.ID(), remoteTrack.RID())
+		log.Printf("[SFU] Peer %s published track: Key=%s, Kind=%s, Codec=%s, StreamID=%s",
+			p.ID, trackKey, remoteTrack.Kind().String(), remoteTrack.Codec().MimeType, remoteTrack.StreamID())
+
+		// Outbound stream ID: use publisher PeerID (or PeerID + "-screen")
+		// This guarantees deterministic participant track assignment on clients.
+		outboundStreamID := p.ID
+		if strings.Contains(strings.ToLower(remoteTrack.StreamID()), "screen") || (p.IsScreenSharing && remoteTrack.Kind() == webrtc.RTPCodecTypeVideo && len(p.publishedTracks) > 0) {
+			outboundStreamID = p.ID + "-screen"
+		}
 
 		// Create local track that will forward this remote track's RTP to subscribers
 		localTrack, err := webrtc.NewTrackLocalStaticRTP(
 			remoteTrack.Codec().RTPCodecCapability,
-			remoteTrack.ID(),
-			remoteTrack.StreamID(),
+			trackKey,
+			outboundStreamID,
 		)
 		if err != nil {
 			log.Printf("[SFU] Failed to create local track: %v", err)
@@ -66,11 +100,28 @@ func (p *Peer) setupHandlers() {
 		}
 
 		p.mu.Lock()
-		p.publishedTracks[remoteTrack.ID()] = localTrack
+		p.publishedTracks[trackKey] = localTrack
 		p.mu.Unlock()
+
+		if p.Room != nil {
+			p.Room.SetTrackSSRC(trackKey, uint32(remoteTrack.SSRC()))
+		}
+
+		// Fix #9: Use a context tied to this track's lifetime so the PLI ticker
+		// stops cleanly when the track ends (e.g. screen-share stop).
+		trackCtx, trackCancel := context.WithCancel(p.ctx)
 
 		// Read incoming RTP packets and write them to the local track
 		go func() {
+			defer func() {
+				trackCancel() // signal PLI ticker to stop when RTP ends
+				p.mu.Lock()
+				delete(p.publishedTracks, trackKey)
+				p.mu.Unlock()
+				if p.Room != nil {
+					p.Room.UndistributeTrack(p.ID, trackKey)
+				}
+			}()
 			for {
 				pkt, _, readErr := remoteTrack.ReadRTP()
 				if readErr != nil {
@@ -86,18 +137,23 @@ func (p *Peer) setupHandlers() {
 			}
 		}()
 
-		// Send periodic Keyframe (PLI) requests for video tracks so subscribers get crisp video immediately
+		// Fix #9: PLI ticker stops when the track ends (via trackCtx)
 		if remoteTrack.Kind() == webrtc.RTPCodecTypeVideo {
 			go func() {
 				ticker := time.NewTicker(3 * time.Second)
 				defer ticker.Stop()
-				for range ticker.C {
-					if p.PC.ConnectionState() == webrtc.PeerConnectionStateClosed {
-						return
+				for {
+					select {
+					case <-trackCtx.Done():
+						return // Track ended — stop sending PLI
+					case <-ticker.C:
+						if p.PC.ConnectionState() == webrtc.PeerConnectionStateClosed {
+							return
+						}
+						_ = p.PC.WriteRTCP([]rtcp.Packet{
+							&rtcp.PictureLossIndication{MediaSSRC: uint32(remoteTrack.SSRC())},
+						})
 					}
-					_ = p.PC.WriteRTCP([]rtcp.Packet{
-						&rtcp.PictureLossIndication{MediaSSRC: uint32(remoteTrack.SSRC())},
-					})
 				}
 			}()
 		}
@@ -129,12 +185,25 @@ func (p *Peer) SubscribeToTrack(track *webrtc.TrackLocalStaticRTP) error {
 	}
 	p.senders[track.ID()] = sender
 
-	// Read RTCP from subscriber (e.g. Receiver Reports)
+	// RTCP feedback listener: forward PLI/FIR requests from subscriber to publisher. Gap #4.
 	go func() {
 		buf := make([]byte, 1500)
 		for {
-			if _, _, readErr := sender.Read(buf); readErr != nil {
+			n, _, readErr := sender.Read(buf)
+			if readErr != nil {
 				return
+			}
+			pkts, err := rtcp.Unmarshal(buf[:n])
+			if err != nil {
+				continue
+			}
+			for _, pkt := range pkts {
+				switch pkt.(type) {
+				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+					if p.Room != nil {
+						p.Room.RequestKeyframe(track.ID())
+					}
+				}
 			}
 		}
 	}()
@@ -165,8 +234,73 @@ func (p *Peer) GetPublishedTracks() []*webrtc.TrackLocalStaticRTP {
 	return tracks
 }
 
-// Close closes the peer connection and removes all tracks
+// SetHandshakeComplete marks the peer as ready for subsequent renegotiation offers.
+func (p *Peer) SetHandshakeComplete() {
+	p.renegMu.Lock()
+	defer p.renegMu.Unlock()
+	p.HandshakeComplete = true
+}
+
+// IsHandshakeComplete returns true if initial offer/answer cycle is done.
+func (p *Peer) IsHandshakeComplete() bool {
+	p.renegMu.Lock()
+	defer p.renegMu.Unlock()
+	return p.HandshakeComplete
+}
+
+// NeedsRenegotiation returns true if renegotiation was deferred.
+func (p *Peer) NeedsRenegotiation() bool {
+	p.renegMu.Lock()
+	defer p.renegMu.Unlock()
+	return p.needsRenegotiation
+}
+
+// Renegotiate triggers an offer creation if the peer connection is stable.
+// If the connection is currently busy (e.g. waiting for answer or rolling back),
+// it flags needsRenegotiation so it will run immediately when the answer arrives.
+func (p *Peer) Renegotiate() {
+	p.renegMu.Lock()
+	defer p.renegMu.Unlock()
+
+	if p.PC == nil || p.PC.ConnectionState() == webrtc.PeerConnectionStateClosed {
+		return
+	}
+
+	// Do not send renegotiation offers until the client has completed its initial handshake
+	if !p.HandshakeComplete {
+		p.needsRenegotiation = true
+		return
+	}
+
+	if p.PC.SignalingState() != webrtc.SignalingStateStable {
+		p.needsRenegotiation = true
+		return
+	}
+
+	p.needsRenegotiation = false
+
+	if p.OnNegotiationNeeded == nil {
+		return
+	}
+
+	offer, err := p.PC.CreateOffer(nil)
+	if err != nil {
+		log.Printf("[SFU] Peer %s CreateOffer error: %v", p.ID, err)
+		return
+	}
+
+	if err := p.PC.SetLocalDescription(offer); err != nil {
+		log.Printf("[SFU] Peer %s SetLocalDescription error: %v", p.ID, err)
+		return
+	}
+
+	p.OnNegotiationNeeded(offer)
+}
+
+// Close closes the peer connection and cancels all goroutines. Fix #9.
 func (p *Peer) Close() {
+	p.cancel() // Stop all goroutines using p.ctx
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 

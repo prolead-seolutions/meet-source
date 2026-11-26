@@ -7,7 +7,11 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/pion/webrtc/v4"
+	"golang.org/x/time/rate"
+
 	"prolead-meet/backend/internal/infrastructure/sfu"
+	"prolead-meet/backend/internal/usecase"
 )
 
 const (
@@ -20,15 +24,28 @@ const (
 type Client struct {
 	Hub         *Hub
 	Conn        *websocket.Conn
-	Send        chan []byte
+	Send        chan []byte // Fix #15: normal messages
+	SendPrio    chan []byte // Fix #15: priority channel for signaling (offer/answer/candidate)
 	PeerID      string
 	RoomCode    string
 	DisplayName string
-	SFUPeer     *sfu.Peer
+	SFUPeer          *sfu.Peer
+	IsHost           bool // Fix #2
+	IsListener       bool
+	AuthenticatedPID string // Fix #1/#4: project from validated API key
+	ProjectID   string // Gap #5: room's project ID for webhooks
+	TokenClaims *usecase.ParticipantClaims
 
 	IsAudioMuted    bool
 	IsVideoMuted    bool
 	IsScreenSharing bool
+
+	// Fix #7: buffer ICE candidates until remote description is set
+	pendingCandidates []webrtc.ICECandidateInit
+	candidateMu       sync.Mutex
+
+	// Fix #10: per-client rate limiter
+	rateLimiter *rate.Limiter
 
 	mu sync.Mutex
 }
@@ -65,6 +82,8 @@ func (c *Client) ReadPump() {
 	}
 }
 
+// WritePump — Fix #22: each message sent in its own WebSocket frame.
+// Fix #15 / Phase 3 Gap 2: Priority channel is prioritized without blocking normal queue or ping timer.
 func (c *Client) WritePump() {
 	ticker := time.NewTicker(pingPeriod)
 	defer func() {
@@ -73,27 +92,40 @@ func (c *Client) WritePump() {
 	}()
 
 	for {
+		// Non-blocking priority drain first
 		select {
+		case msg, ok := <-c.SendPrio:
+			_ = c.Conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if !ok {
+				_ = c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
+				return
+			}
+			if err := c.Conn.WriteMessage(websocket.TextMessage, msg); err != nil {
+				return
+			}
+			continue
+		default:
+		}
+
+		// Blocking wait on either priority channel, normal channel, or ping timer
+		select {
+		case msg, ok := <-c.SendPrio:
+			_ = c.Conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if !ok {
+				_ = c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
+				return
+			}
+			if err := c.Conn.WriteMessage(websocket.TextMessage, msg); err != nil {
+				return
+			}
+
 		case msg, ok := <-c.Send:
 			_ = c.Conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {
 				_ = c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
 				return
 			}
-
-			w, err := c.Conn.NextWriter(websocket.TextMessage)
-			if err != nil {
-				return
-			}
-			_, _ = w.Write(msg)
-
-			n := len(c.Send)
-			for i := 0; i < n; i++ {
-				_, _ = w.Write([]byte{'\n'})
-				_, _ = w.Write(<-c.Send)
-			}
-
-			if err := w.Close(); err != nil {
+			if err := c.Conn.WriteMessage(websocket.TextMessage, msg); err != nil {
 				return
 			}
 
@@ -106,6 +138,7 @@ func (c *Client) WritePump() {
 	}
 }
 
+// SendJSON — Fix #15: signaling messages (offer/answer/candidate) go to priority channel.
 func (c *Client) SendJSON(msgType string, payload any) {
 	rawPayload, err := json.Marshal(payload)
 	if err != nil {
@@ -126,9 +159,49 @@ func (c *Client) SendJSON(msgType string, payload any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	select {
-	case c.Send <- bytes:
-	default:
-		log.Printf("[WS] Send buffer full for peer %s, dropping message", c.PeerID)
+	// Fix #15: route signaling messages to high-priority channel
+	isPriority := msgType == TypeOffer || msgType == TypeAnswer || msgType == TypeCandidate
+
+	if isPriority {
+		select {
+		case c.SendPrio <- bytes:
+		default:
+			// Fix #15: close connection rather than silently drop critical signaling
+			log.Printf("[WS] Priority buffer full for peer %s (%s), closing connection", c.PeerID, msgType)
+			_ = c.Conn.Close()
+		}
+	} else {
+		select {
+		case c.Send <- bytes:
+		default:
+			log.Printf("[WS] Send buffer full for peer %s, dropping non-critical message (%s)", c.PeerID, msgType)
+		}
+	}
+}
+
+// bufferCandidate stores an ICE candidate for later processing. Fix #7.
+func (c *Client) bufferCandidate(candidate webrtc.ICECandidateInit) {
+	c.candidateMu.Lock()
+	defer c.candidateMu.Unlock()
+	c.pendingCandidates = append(c.pendingCandidates, candidate)
+	log.Printf("[WS] Buffered ICE candidate for peer %s (total=%d)", c.PeerID, len(c.pendingCandidates))
+}
+
+// drainPendingCandidates applies all buffered ICE candidates. Fix #7.
+func (c *Client) drainPendingCandidates() {
+	c.candidateMu.Lock()
+	pending := c.pendingCandidates
+	c.pendingCandidates = nil
+	c.candidateMu.Unlock()
+
+	if len(pending) == 0 || c.SFUPeer == nil || c.SFUPeer.PC == nil {
+		return
+	}
+
+	log.Printf("[WS] Draining %d buffered ICE candidates for peer %s", len(pending), c.PeerID)
+	for _, candidate := range pending {
+		if err := c.SFUPeer.PC.AddICECandidate(candidate); err != nil {
+			log.Printf("[WS] AddICECandidate (buffered) error for %s: %v", c.PeerID, err)
+		}
 	}
 }

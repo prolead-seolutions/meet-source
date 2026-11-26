@@ -1,12 +1,14 @@
 {
   "name": "frontend",
   "version": "0.0.0",
+  "type": "module",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "node --experimental-strip-types --test 'src/**/*.spec.ts'",
+    "e2e": "playwright test"
   },
   "private": true,
   "packageManager": "npm@12.0.2",
@@ -24,6 +26,7 @@
     "@angular/build": "^22.1.2",
     "@angular/cli": "^22.1.2",
     "@angular/compiler-cli": "^22.1.0",
+    "@playwright/test": "^1.65.1",
     "prettier": "^3.8.1",
     "typescript": "~6.0.2"
   }

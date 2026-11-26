@@ -59,6 +59,16 @@
               {{ isCamOn() ? 'videocam' : 'videocam_off' }}
             </span>
           </button>
+
+          <!-- Virtual Background Blur Toggle -->
+          <button 
+            class="control-btn" 
+            [class.active-blur]="webrtc.backgroundBlurMode() !== 'none'"
+            (click)="setBlur(webrtc.backgroundBlurMode() === 'none' ? 'blur' : (webrtc.backgroundBlurMode() === 'blur' ? 'heavy' : 'none'))"
+            [title]="'Background blur: ' + webrtc.backgroundBlurMode()"
+          >
+            <span class="material-symbols-outlined">blur_on</span>
+          </button>
         </div>
       </div>
     </div>
@@ -85,6 +95,26 @@
           placeholder="Enter your name"
           (keyup.enter)="joinMeeting()"
         />
+      </div>
+
+      <!-- Gap #8: Media Device Selectors -->
+      <div class="device-selectors" *ngIf="videoDevices().length > 1 || audioDevices().length > 1">
+        <div class="device-select-row" *ngIf="videoDevices().length > 1">
+          <span class="material-symbols-outlined select-icon">videocam</span>
+          <select class="form-input device-select" [ngModel]="selectedCameraId" (ngModelChange)="onCameraChange($event)">
+            <option *ngFor="let d of videoDevices(); let i = index" [value]="d.deviceId">
+              {{ d.label || 'Camera ' + (i+1) }}
+            </option>
+          </select>
+        </div>
+        <div class="device-select-row" *ngIf="audioDevices().length > 1">
+          <span class="material-symbols-outlined select-icon">mic</span>
+          <select class="form-input device-select" [ngModel]="selectedMicId" (ngModelChange)="onMicChange($event)">
+            <option *ngFor="let d of audioDevices(); let i = index" [value]="d.deviceId">
+              {{ d.label || 'Microphone ' + (i+1) }}
+            </option>
+          </select>
+        </div>
       </div>
 
       <div class="join-actions">

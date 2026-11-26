@@ -1,5 +1,8 @@
 version: '3.8'
 
+# TLS-ready docker-compose for ProLead Meet
+# For HTTPS: mount certs at ./certs/ and uncomment port 443
+
 services:
   backend:
     build:
@@ -7,13 +10,27 @@ services:
       dockerfile: deploy/Dockerfile.backend
     ports:
       - "8080:8080"
-      - "50000-50020:50000-50020/udp"
+      - "50000-50100:50000-50100/udp"  # WebRTC media port range
     environment:
       - PORT=8080
+      - PROLEAD_ENV=${PROLEAD_ENV:-development}
+      - PROLEAD_ALLOWED_ORIGIN=${PROLEAD_ALLOWED_ORIGIN:-*}
       - DB_PATH=/app/data/prolead.db
+      - TOKEN_SECRET=${TOKEN_SECRET:-prolead_secret_participant_token_auth_key_2026}
+      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-prolead_webhook_secret_change_in_prod}
+      - TURN_SECRET=${TURN_SECRET:-prolead_turn_secret_change_in_prod}
+      - TURN_HOST=${TURN_HOST:-127.0.0.1}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
     volumes:
       - prolead_data:/app/data
+    depends_on:
+      - turnserver
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   frontend:
     build:
@@ -21,16 +38,21 @@ services:
       dockerfile: deploy/Dockerfile.frontend
     ports:
       - "80:80"
+      # Uncomment for HTTPS:
+      # - "443:443"
+    volumes:
+      # Mount TLS certs for production:
+      # - ./certs:/etc/nginx/certs:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - backend
     restart: unless-stopped
 
-  # Optional Coturn STUN/TURN server for NAT traversal in restricted networks
+  # Coturn STUN/TURN server — required for HTTPS deployments behind NAT
   turnserver:
     image: coturn/coturn:latest
-    ports:
-      - "3478:3478/udp"
-      - "3478:3478/tcp"
+    network_mode: host  # Host networking for UDP relay port range (3478, 5349, 49152-65535)
+    command: ["-c", "/etc/turnserver.conf", "--static-auth-secret=${TURN_SECRET:-prolead_turn_secret_change_in_prod}"]
     volumes:
       - ./turnserver.conf:/etc/turnserver.conf:ro
     restart: unless-stopped

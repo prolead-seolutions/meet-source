@@ -1,294 +1,544 @@
-<div class="dev-container">
+<div class="dev-container" [attr.data-theme]="themeService.theme()">
   <!-- Top Navigation Bar -->
   <header class="top-nav">
-    <div class="brand">
-      <div class="logo-icon">
-        <span class="material-symbols-outlined">video_camera_front</span>
-      </div>
-      <div>
-        <span class="brand-title">ProLead Meet</span>
-        <span class="badge">Developer Console</span>
+    <div class="nav-left">
+      <div class="brand">
+        <div class="logo-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="23 7 16 12 23 17 23 7"></polygon>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">ProLead <span>Meet</span></div>
+          <span class="badge">Console</span>
+        </div>
       </div>
     </div>
 
-    <div class="nav-actions">
-      <div class="direct-join-box">
+    <!-- Center Omnibar: Direct Room Join -->
+    <div class="nav-center">
+      <div class="direct-join-bar">
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
         <input 
           type="text" 
           placeholder="Enter room code (e.g. pro-xyz-abc)" 
           [(ngModel)]="directRoomCode"
-          class="form-input room-code-input"
+          class="omnibar-input"
           (keyup.enter)="joinExistingRoom()"
         />
-        <button class="btn btn-secondary" (click)="joinExistingRoom()">
-          <span class="material-symbols-outlined">login</span>
-          Join Room
+        <button class="omnibar-btn" (click)="joinExistingRoom()">
+          <span>Join</span>
+          <kbd class="kbd-hint">↵</kbd>
         </button>
       </div>
+    </div>
 
+    <!-- Right Actions -->
+    <div class="nav-right">
+      <!-- Light / Dark Mode Toggle Button -->
+      <button 
+        class="theme-toggle-btn" 
+        (click)="themeService.toggleTheme()" 
+        [title]="themeService.isDark() ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
+        aria-label="Toggle Theme"
+      >
+        <svg *ngIf="themeService.isDark()" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="5"></circle>
+          <line x1="12" y1="1" x2="12" y2="3"></line>
+          <line x1="12" y1="21" x2="12" y2="23"></line>
+          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+          <line x1="1" y1="12" x2="3" y2="12"></line>
+          <line x1="21" y1="12" x2="23" y2="12"></line>
+          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+        </svg>
+        <svg *ngIf="!themeService.isDark()" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+
+      <!-- Sign Out Button -->
+      <button
+        *ngIf="auth.isAuthenticated()"
+        class="theme-toggle-btn"
+        (click)="logout()"
+        title="Sign Out"
+        aria-label="Sign Out"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+          <polyline points="16 17 21 12 16 7"></polyline>
+          <line x1="21" y1="12" x2="9" y2="12"></line>
+        </svg>
+      </button>
+
+      <!-- Active API Key Pill Button -->
+      <button class="key-status-pill" (click)="showApiKeyModal.set(true)" title="Manage Active API Key">
+        <span class="pulse-dot" [class.inactive]="!activeKeyDisplay()"></span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 2l-2 2m-1-1l-3 3m-2-2l-2 2m-2-2l-2 2m-2-2l-2 2M3 21l3-3m0 0l4-4m-4 4l-2-2m6-2l-2-2m6-2l-2-2"></path>
+          <circle cx="7.5" cy="7.5" r="4.5"></circle>
+        </svg>
+        <span class="key-text">{{ activeKeyDisplay() || 'Set API Key' }}</span>
+      </button>
+
+      <!-- Instant Meeting CTA -->
       <button class="btn btn-primary" (click)="createAndJoinRoom()">
-        <span class="material-symbols-outlined">video_call</span>
-        Start New Meeting
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="23 7 16 12 23 17 23 7"></polygon>
+          <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          <line x1="8" y1="9" x2="8" y2="15"></line>
+          <line x1="5" y1="12" x2="11" y2="12"></line>
+        </svg>
+        <span>Start New Meeting</span>
       </button>
     </div>
   </header>
 
-  <!-- Main Content Layout -->
+  <!-- Main Dashboard Layout -->
   <div class="dashboard-body">
-    <!-- Sidebar: Projects list -->
-    <aside class="sidebar glass-panel">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
       <div class="sidebar-header">
-        <h3>Projects</h3>
-        <button class="btn btn-icon btn-secondary" (click)="showNewProjectModal.set(true)" title="New Project">
-          <span class="material-symbols-outlined">add</span>
+        <div class="sidebar-title-group">
+          <span class="section-eyebrow">WORKSPACE</span>
+          <h3>Projects</h3>
+        </div>
+        <button class="btn-icon" (click)="showNewProjectModal.set(true)" title="Create New Project">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
         </button>
       </div>
 
-      <div class="project-list" *ngIf="projects().length > 0; else noProjects">
+      <!-- Active Key Quick Switcher Card -->
+      <div class="auth-context-card" (click)="showApiKeyModal.set(true)">
+        <div class="auth-context-header">
+          <span class="auth-label">Active Credentials</span>
+          <span class="auth-edit-hint">Change</span>
+        </div>
+        <div class="auth-key-preview">
+          <span class="auth-status-indicator" [class.connected]="!!activeKeyDisplay()"></span>
+          <code class="auth-key-text">{{ activeKeyDisplay() || 'No Key Configured' }}</code>
+        </div>
+      </div>
+
+      <!-- Project List -->
+      <div class="project-list" *ngIf="state.projects().length > 0; else noProjects">
         <div 
-          *ngFor="let p of projects()" 
+          *ngFor="let p of state.projects()" 
           class="project-item" 
-          [class.active]="selectedProject()?.id === p.id"
-          (click)="selectProject(p)"
+          [class.active]="state.selectedProject()?.id === p.id"
+          (click)="state.selectProject(p)"
         >
-          <div class="project-icon">
-            <span class="material-symbols-outlined">deployed_code</span>
+          <div class="project-avatar">
+            {{ state.getProjectInitials(p.name) }}
           </div>
           <div class="project-info">
             <div class="project-name">{{ p.name }}</div>
             <div class="project-org">{{ p.organization }}</div>
           </div>
+          <div class="project-active-marker" *ngIf="state.selectedProject()?.id === p.id"></div>
         </div>
       </div>
       <ng-template #noProjects>
-        <div class="empty-state">No projects yet. Create your first project to get started.</div>
+        <div class="empty-projects">
+          <p>No projects configured.</p>
+          <button class="btn btn-secondary btn-sm" (click)="showNewProjectModal.set(true)">+ Create Project</button>
+        </div>
       </ng-template>
+
+      <!-- Sidebar Project Navigation Pages Menu -->
+      <nav class="project-nav-menu" *ngIf="state.selectedProject()">
+        <span class="section-eyebrow">NAVIGATION</span>
+        <a 
+          class="nav-tab-item" 
+          routerLink="/overview" 
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+          </svg>
+          <span class="tab-label">Overview</span>
+        </a>
+
+        <a 
+          class="nav-tab-item" 
+          routerLink="/keys" 
+          routerLinkActive="active">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="7.5" cy="7.5" r="4.5"></circle>
+            <path d="M21 2l-2 2m-1-1l-3 3m-2-2l-2 2m-2-2l-2 2m-2-2l-2 2M3 21l3-3m0 0l4-4"></path>
+          </svg>
+          <span class="tab-label">API Keys & Access</span>
+          <span class="nav-count-badge" *ngIf="state.apiKeys().length > 0">{{ state.apiKeys().length }}</span>
+        </a>
+
+        <a 
+          class="nav-tab-item" 
+          routerLink="/rooms" 
+          routerLinkActive="active">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="23 7 16 12 23 17 23 7"></polygon>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+          <span class="tab-label">Meeting Rooms</span>
+          <span class="nav-count-badge" *ngIf="state.rooms().length > 0">{{ state.rooms().length }}</span>
+        </a>
+
+        <a 
+          class="nav-tab-item" 
+          routerLink="/embed" 
+          routerLinkActive="active">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+          </svg>
+          <span class="tab-label">Embed SDK Studio</span>
+          <span class="nav-pill-badge">SDK</span>
+        </a>
+
+        <a 
+          class="nav-tab-item" 
+          routerLink="/webhooks" 
+          routerLinkActive="active">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          <span class="tab-label">Webhooks & Events</span>
+          <span class="nav-dot-badge" [class.active]="!!state.selectedProject()?.webhook_url"></span>
+        </a>
+      </nav>
+
+      <!-- Sidebar Footer Health Beacon -->
+      <div class="sidebar-footer">
+        <div class="health-beacon">
+          <span class="beacon-dot"></span>
+          <span class="beacon-text">SFU Media Engine Online</span>
+        </div>
+      </div>
     </aside>
 
-    <!-- Main Workspace -->
-    <main class="main-panel" *ngIf="selectedProject() as proj; else selectProjectPrompt">
-      <!-- Project Header Card -->
-      <div class="project-overview-card glass-panel">
-        <div class="project-title-group">
-          <h2>{{ proj.name }}</h2>
-          <span class="org-tag">{{ proj.organization }}</span>
-          <span class="status-pill active">Active</span>
-        </div>
-        <p class="project-meta">Project ID: <code>{{ proj.id }}</code></p>
-      </div>
-
-      <!-- Quick Metrics -->
-      <div class="metrics-grid">
-        <div class="metric-card glass-panel">
-          <div class="metric-icon cyan">
-            <span class="material-symbols-outlined">vpn_key</span>
+    <!-- Main Content Workspace -->
+    <main class="main-panel" *ngIf="state.selectedProject() as proj; else selectProjectPrompt">
+      <!-- Project Context Header (Clean, Non-Redundant) -->
+      <div class="project-header-bar">
+        <div class="project-header-left">
+          <div class="project-avatar-lg">
+            {{ state.getProjectInitials(proj.name) }}
           </div>
-          <div>
-            <div class="metric-value">{{ apiKeys().length }}</div>
-            <div class="metric-label">API Keys Generated</div>
-          </div>
-        </div>
-
-        <div class="metric-card glass-panel">
-          <div class="metric-icon purple">
-            <span class="material-symbols-outlined">meeting_room</span>
-          </div>
-          <div>
-            <div class="metric-value">{{ rooms().length }}</div>
-            <div class="metric-label">Meeting Rooms</div>
-          </div>
-        </div>
-
-        <div class="metric-card glass-panel">
-          <div class="metric-icon emerald">
-            <span class="material-symbols-outlined">speed</span>
-          </div>
-          <div>
-            <div class="metric-value">Sub-100ms</div>
-            <div class="metric-label">SFU WebRTC Latency</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- API Keys Section -->
-      <section class="content-section glass-panel">
-        <div class="section-header">
-          <div>
-            <h3>API Keys</h3>
-            <p class="section-desc">Authenticate your backend services or client apps with ProLead Meet API.</p>
-          </div>
-          <button class="btn btn-primary" (click)="showNewKeyModal.set(true)">
-            <span class="material-symbols-outlined">add_key</span>
-            Generate New Key
-          </button>
-        </div>
-
-        <div class="table-container" *ngIf="apiKeys().length > 0; else noKeys">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Key Name</th>
-                <th>Prefix</th>
-                <th>Role</th>
-                <th>Created</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let key of apiKeys()">
-                <td class="font-bold">{{ key.name }}</td>
-                <td><code>{{ key.key_prefix }}</code></td>
-                <td><span class="role-badge">{{ key.role }}</span></td>
-                <td>{{ key.created_at | date:'short' }}</td>
-                <td>
-                  <span class="status-indicator" [class.active]="key.is_active">
-                    {{ key.is_active ? 'Active' : 'Revoked' }}
-                  </span>
-                </td>
-                <td>
-                  <button 
-                    *ngIf="key.is_active" 
-                    class="btn-text danger" 
-                    (click)="revokeKey(key.id)"
-                  >
-                    Revoke
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <ng-template #noKeys>
-          <div class="empty-state">No API keys created for this project yet.</div>
-        </ng-template>
-      </section>
-
-      <!-- Active & Historical Rooms Section -->
-      <section class="content-section glass-panel">
-        <div class="section-header">
-          <div>
-            <h3>Meeting Rooms</h3>
-            <p class="section-desc">Rooms created under this project via API or Developer Console.</p>
-          </div>
-          <button class="btn btn-secondary" (click)="createAndJoinRoom()">
-            <span class="material-symbols-outlined">add</span>
-            Create Room
-          </button>
-        </div>
-
-        <div class="rooms-grid" *ngIf="rooms().length > 0; else noRooms">
-          <div class="room-card glass-panel" *ngFor="let room of rooms()">
-            <div class="room-card-header">
-              <span class="room-title">{{ room.title }}</span>
-              <span class="room-status-dot"></span>
+          <div class="project-title-group">
+            <div class="project-title-row">
+              <h2>{{ proj.name }}</h2>
+              <span class="org-badge">{{ proj.organization }}</span>
+              <span class="live-status-pill">
+                <span class="pulse-dot"></span>
+                Active
+              </span>
             </div>
-            <div class="room-code-tag">
-              <code>{{ room.code }}</code>
-              <button class="copy-btn" (click)="copyToClipboard(room.code, 'Room code copied')">
-                <span class="material-symbols-outlined">content_copy</span>
+            <div class="project-meta-row">
+              <span class="meta-label">Project ID:</span>
+              <button class="id-copy-chip" (click)="state.copyToClipboard(proj.id, 'Project ID copied')" title="Click to copy ID">
+                <code>{{ proj.id }}</code>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
               </button>
             </div>
-            <div class="room-card-footer">
-              <span class="room-created">{{ room.created_at | date:'MMM d, h:mm a' }}</span>
-              <a [routerLink]="['/meet', room.code]" class="btn btn-primary btn-sm">
-                Join
-                <span class="material-symbols-outlined">arrow_forward</span>
-              </a>
-            </div>
           </div>
         </div>
-        <ng-template #noRooms>
-          <div class="empty-state">No rooms created under this project yet.</div>
-        </ng-template>
-      </section>
+
+        <!-- Fast Context Actions -->
+        <div class="project-header-actions">
+          <button class="btn btn-secondary btn-sm" (click)="showNewKeyModal.set(true)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="7.5" cy="7.5" r="4.5"></circle>
+              <path d="M21 2l-2 2m-1-1l-3 3m-2-2l-2 2m-2-2l-2 2m-2-2l-2 2M3 21l3-3m0 0l4-4"></path>
+            </svg>
+            <span>Generate Key</span>
+          </button>
+          <button class="btn btn-primary btn-sm" (click)="openCreateRoomModal()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>+ Create Room</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Page Component Renders Here via Router Outlet -->
+      <div class="page-container">
+        <router-outlet></router-outlet>
+      </div>
     </main>
 
     <ng-template #selectProjectPrompt>
-      <div class="empty-prompt">Select or create a project to view keys and manage video rooms.</div>
+      <div class="empty-prompt-state">
+        <div class="prompt-icon-wrap">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+        </div>
+        <h3>Select or Create a Project</h3>
+        <p>Choose an existing workspace project from the sidebar to inspect credentials, provision rooms, or generate embed code.</p>
+        <button class="btn btn-primary" (click)="showNewProjectModal.set(true)">+ Create Project</button>
+      </div>
     </ng-template>
   </div>
 
+  <!-- ======================================================================== -->
+  <!-- MODALS                                                                   -->
+  <!-- ======================================================================== -->
+
   <!-- Modal: Create Project -->
   <div class="modal-backdrop" *ngIf="showNewProjectModal()">
-    <div class="modal-card glass-panel">
-      <h3>Create New Project</h3>
-      <p class="modal-subtitle">Projects organize your meeting rooms, analytics, and API keys.</p>
-
-      <div class="form-group">
-        <label>Project Name</label>
-        <input type="text" [(ngModel)]="newProjectName" class="form-input" placeholder="e.g. Acme Video Platform" />
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon-badge purple">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="12" y1="8" x2="12" y2="16"></line>
+            <line x1="8" y1="12" x2="16" y2="12"></line>
+          </svg>
+        </div>
+        <div>
+          <h3>Create New Project</h3>
+          <p class="modal-subtitle">Provision an isolated workspace for API keys, rooms, and webhooks.</p>
+        </div>
       </div>
 
       <div class="form-group">
-        <label>Organization</label>
+        <label>Project Name *</label>
+        <input type="text" [(ngModel)]="newProjectName" class="form-input" placeholder="e.g. Acme Telehealth" autofocus />
+      </div>
+
+      <div class="form-group">
+        <label>Organization / Team</label>
         <input type="text" [(ngModel)]="newProjectOrg" class="form-input" placeholder="e.g. Acme Corp" />
       </div>
 
       <div class="form-group">
-        <label>Webhook URL (Optional)</label>
-        <input type="url" [(ngModel)]="newProjectWebhook" class="form-input" placeholder="https://api.acme.com/meet-webhooks" />
+        <label>Webhook Callback URL (Optional)</label>
+        <input type="url" [(ngModel)]="newProjectWebhook" class="form-input font-mono" placeholder="https://api.acme.com/v1/meet-events" />
       </div>
 
       <div class="modal-actions">
         <button class="btn btn-secondary" (click)="showNewProjectModal.set(false)">Cancel</button>
-        <button class="btn btn-primary" (click)="createProject()">Create Project</button>
+        <button class="btn btn-primary" (click)="createProject()" [disabled]="!newProjectName.trim()">Create Project</button>
       </div>
     </div>
   </div>
 
   <!-- Modal: Generate API Key -->
   <div class="modal-backdrop" *ngIf="showNewKeyModal()">
-    <div class="modal-card glass-panel">
-      <h3>Generate New API Key</h3>
-      <p class="modal-subtitle">Your API key grants access to create and manage meeting rooms programmatically.</p>
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon-badge cyan">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="7.5" cy="7.5" r="4.5"></circle>
+            <path d="M21 2l-2 2m-1-1l-3 3m-2-2l-2 2m-2-2l-2 2m-2-2l-2 2M3 21l3-3m0 0l4-4"></path>
+          </svg>
+        </div>
+        <div>
+          <h3>Generate Project API Key</h3>
+          <p class="modal-subtitle">Generate scoped credentials for backend microservices or serverless functions.</p>
+        </div>
+      </div>
 
       <div *ngIf="!revealedRawKey()">
         <div class="form-group">
-          <label>Key Name / Description</label>
-          <input type="text" [(ngModel)]="newKeyName" class="form-input" placeholder="e.g. Production Backend" />
+          <label>Key Name / Label</label>
+          <input type="text" [(ngModel)]="newKeyName" class="form-input" placeholder="e.g. Production Backend" autofocus />
         </div>
 
         <div class="form-group">
-          <label>Role</label>
-          <select [(ngModel)]="newKeyRole" class="form-input">
-            <option value="admin">Admin (Full Control)</option>
-            <option value="room_creator">Room Creator</option>
-            <option value="participant">Participant Token</option>
+          <label>Permission Role</label>
+          <select [(ngModel)]="newKeyRole" class="form-input form-select">
+            <option value="admin">Admin (Full room provisioning, key minting & webhooks)</option>
+            <option value="moderator">Moderator (Room creation & session termination)</option>
+            <option value="readonly">Read-Only (Metrics and audit queries)</option>
           </select>
         </div>
 
         <div class="modal-actions">
           <button class="btn btn-secondary" (click)="showNewKeyModal.set(false)">Cancel</button>
-          <button class="btn btn-primary" (click)="generateKey()">Generate Key</button>
+          <button class="btn btn-primary" (click)="generateKey()">Generate Secret Key</button>
         </div>
       </div>
 
-      <!-- Revealed Key (Shown Only Once) -->
-      <div *ngIf="revealedRawKey() as rawKey" class="key-reveal-box">
-        <div class="alert-banner">
-          <span class="material-symbols-outlined">warning</span>
-          <span>Copy this key now. It will <strong>never</strong> be shown again!</span>
+      <!-- Key Revealed Screen (Once-Only Warning) -->
+      <div *ngIf="revealedRawKey() as rawKey" class="revealed-key-flow">
+        <div class="warning-callout">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <div>
+            <strong>Save your secret key now!</strong>
+            <p>For security reasons, this raw key will never be displayed again.</p>
+          </div>
         </div>
 
-        <div class="key-display">
-          <code>{{ rawKey }}</code>
-          <button class="btn btn-primary btn-sm" (click)="copyToClipboard(rawKey, 'API Key copied')">
-            <span class="material-symbols-outlined">content_copy</span>
-            Copy
-          </button>
+        <div class="raw-key-box">
+          <code class="raw-key-text">{{ rawKey }}</code>
+          <button class="btn-copy-code" (click)="state.copyToClipboard(rawKey, 'Secret Key copied to clipboard')">Copy</button>
         </div>
 
         <div class="modal-actions">
-          <button class="btn btn-secondary" (click)="showNewKeyModal.set(false); revealedRawKey.set(null)">Done</button>
+          <button class="btn btn-primary" (click)="showNewKeyModal.set(false); revealedRawKey.set(null)">I Have Saved It</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Toast Notification -->
-  <div class="toast" *ngIf="toastMessage() as msg">
-    <span class="material-symbols-outlined">check_circle</span>
-    <span>{{ msg }}</span>
+  <!-- Modal: Create Custom Room -->
+  <div class="modal-backdrop" *ngIf="showCreateRoomModal()">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon-badge purple">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="23 7 16 12 23 17 23 7"></polygon>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+        </div>
+        <div>
+          <h3>Create Meeting Room</h3>
+          <p class="modal-subtitle">Configure real-time SFU media channel under this project.</p>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Room Title</label>
+        <input type="text" [(ngModel)]="newRoomTitle" class="form-input" placeholder="e.g. Design Sprint Workshop" autofocus />
+      </div>
+
+      <div class="form-group">
+        <label>Custom Room Code (Optional)</label>
+        <input type="text" [(ngModel)]="newRoomCustomCode" class="form-input font-mono" placeholder="e.g. sprint-team-alpha (letters, numbers, hyphens)" />
+        <span class="form-hint">Leave blank to auto-generate a secure random 3-word slug.</span>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-secondary" (click)="showCreateRoomModal.set(false)">Cancel</button>
+        <button class="btn btn-primary" (click)="submitCreateRoom()">Create Room</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Manage Active API Key -->
+  <div class="modal-backdrop" *ngIf="showApiKeyModal()">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon-badge cyan">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 2l-2 2m-1-1l-3 3m-2-2l-2 2m-2-2l-2 2m-2-2l-2 2M3 21l3-3m0 0l4-4m-4 4l-2-2m6-2l-2-2m6-2l-2-2"></path>
+            <circle cx="7.5" cy="7.5" r="4.5"></circle>
+          </svg>
+        </div>
+        <div>
+          <h3>Active Developer Credentials</h3>
+          <p class="modal-subtitle">Paste an API key or bearer token to sign requests made from this console browser session.</p>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Paste API Key (<code>plk_...</code>)</label>
+        <input 
+          type="text" 
+          [(ngModel)]="apiKeyInput" 
+          class="form-input font-mono" 
+          placeholder="plk_live_xxxxxxxxxxxxxxxxxxxxxxxx"
+          autofocus
+        />
+        <span class="form-hint">Stored securely in your browser's LocalStorage and attached to all REST/WebSocket dials.</span>
+      </div>
+
+      <div class="modal-actions space-between">
+        <button class="btn btn-danger btn-sm" (click)="clearApiKey()" *ngIf="api.activeApiKey()">Clear Stored Key</button>
+        <div class="actions-right">
+          <button class="btn btn-secondary" (click)="showApiKeyModal.set(false)">Cancel</button>
+          <button class="btn btn-primary" (click)="saveApiKey()">Save & Apply</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Toast Notification -->
+  <div class="toast-notification" *ngIf="state.toastMessage() as msg">
+    <div class="toast-icon">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+    </div>
+    <span class="toast-text">{{ msg }}</span>
+  </div>
+
+  <!-- Well-Formatted HTML Alert / Confirm Modal Dialog -->
+  <div class="modal-backdrop alert-modal-backdrop" *ngIf="state.activeDialog() as dlg" (click)="state.closeDialog(false)">
+    <div class="modal-card alert-modal-card" [ngClass]="'dialog-' + (dlg.type || 'info')" (click)="$event.stopPropagation()">
+      <div class="alert-modal-header">
+        <div class="alert-icon-wrap" [ngClass]="dlg.type || 'info'">
+          <!-- Error Icon -->
+          <svg *ngIf="dlg.type === 'error'" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="15" y1="9" x2="9" y2="15"></line>
+            <line x1="9" y1="9" x2="15" y2="15"></line>
+          </svg>
+          <!-- Warning Icon -->
+          <svg *ngIf="dlg.type === 'warning'" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <!-- Success Icon -->
+          <svg *ngIf="dlg.type === 'success'" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+            <polyline points="22 4 12 14.01 9 11.01"></polyline>
+          </svg>
+          <!-- Info Icon -->
+          <svg *ngIf="dlg.type === 'info' || !dlg.type" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+        </div>
+        <div class="alert-header-text">
+          <h3 class="alert-dialog-title">{{ dlg.title }}</h3>
+          <span class="alert-dialog-badge" [ngClass]="dlg.type || 'info'">{{ dlg.type || 'notice' }}</span>
+        </div>
+      </div>
+      
+      <div class="alert-modal-body">
+        <p class="alert-dialog-message">{{ dlg.message }}</p>
+      </div>
+
+      <div class="alert-modal-actions">
+        <button *ngIf="dlg.confirmMode" class="btn btn-secondary btn-dialog" (click)="state.closeDialog(false)">
+          {{ dlg.cancelText || 'Cancel' }}
+        </button>
+        <button 
+          class="btn btn-dialog" 
+          [ngClass]="dlg.type === 'error' ? 'btn-danger' : (dlg.type === 'warning' ? 'btn-warning-dialog' : 'btn-primary')"
+          (click)="state.closeDialog(true)"
+        >
+          {{ dlg.confirmText || (dlg.confirmMode ? 'Confirm' : 'Got it') }}
+        </button>
+      </div>
+    </div>
   </div>
 </div>

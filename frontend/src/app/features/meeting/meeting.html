@@ -10,6 +10,18 @@
         <span class="dot"></span>
         <span class="status-label">{{ webrtc.connectionState() }}</span>
       </div>
+
+      <!-- Real-time WebRTC Quality Telemetry -->
+      <div 
+        class="network-quality-pill" 
+        [attr.data-quality]="webrtc.networkQuality().quality" 
+        [title]="'RTT: ' + webrtc.networkQuality().rtt + 'ms | Loss: ' + webrtc.networkQuality().packetLoss + '% | Bitrate: ' + webrtc.networkQuality().bitrate + ' kbps'"
+        *ngIf="webrtc.connectionState() === 'connected'"
+      >
+        <span class="quality-dot"></span>
+        <span class="quality-rtt">{{ webrtc.networkQuality().rtt }}ms</span>
+        <span class="quality-loss" *ngIf="webrtc.networkQuality().packetLoss > 0">{{ webrtc.networkQuality().packetLoss }}%</span>
+      </div>
     </div>
 
     <div class="header-right">
@@ -23,43 +35,260 @@
 
   <!-- Meeting Stage -->
   <main class="stage-container">
-    <!-- Screen Sharing Spotlight Mode -->
-    <div class="spotlight-layout" *ngIf="webrtc.isScreenSharing()">
-      <div class="screen-stage glass-panel">
-        <video #screenVideo autoplay playsinline></video>
-        <div class="screen-label">
-          <span class="material-symbols-outlined">present_to_all</span>
-          <span>You are presenting your screen</span>
-        </div>
-      </div>
+    <!-- Multi-Screen Sharing Stage (Grid Form: Supports multiple presenters simultaneously) -->
+    <div class="screenshare-stage" *ngIf="webrtc.activeScreenShares().length > 0">
+      <div class="screenshare-stage-content">
+        <div class="screenshare-grid" 
+             [class.single]="visibleScreenShares().length === 1"
+             [class.dual]="visibleScreenShares().length === 2"
+             [class.multi]="visibleScreenShares().length > 2">
+          
+          <div 
+            *ngFor="let share of visibleScreenShares()" 
+            class="screen-tile glass-panel"
+            [class.spotlighted]="spotlightScreenPeerId() === share.peerId">
+            
+            <video 
+              autoplay 
+              playsinline 
+              [srcObject]="share.stream" 
+              (loadedmetadata)="onScreenShareVideoLoaded($event)" 
+              (canplay)="onScreenShareVideoLoaded($event)">
+            </video>
 
-      <!-- Side Strip for Webcams -->
-      <div class="side-strip">
-        <!-- Local Cam Tile -->
-        <div class="tile-mini glass-panel">
-          <video #localVideo autoplay playsinline muted [class.hidden]="webrtc.isVideoMuted()"></video>
-          <div class="avatar-mini" *ngIf="webrtc.isVideoMuted()">
-            <span>{{ displayName()[0] }}</span>
+            <div class="screen-tile-header">
+              <div class="screen-presenter-badge">
+                <span class="material-symbols-outlined">present_to_all</span>
+                <span class="presenter-name">{{ share.displayName }}'s Screen</span>
+                <span class="local-screen-tag" *ngIf="share.isLocal">(You)</span>
+              </div>
+
+              <div class="screen-tile-actions">
+                <button 
+                  class="screen-tile-btn"
+                  [title]="spotlightScreenPeerId() === share.peerId ? 'Exit Spotlight' : 'Focus this screen'"
+                  (click)="toggleSpotlight(share.peerId)">
+                  <span class="material-symbols-outlined">
+                    {{ spotlightScreenPeerId() === share.peerId ? 'close_fullscreen' : 'fullscreen' }}
+                  </span>
+                </button>
+                <button 
+                  *ngIf="share.isLocal"
+                  class="screen-tile-btn danger" 
+                  (click)="webrtc.stopScreenShare()"
+                  title="Stop sharing your screen">
+                  <span class="material-symbols-outlined">stop_screen_share</span>
+                  Stop Sharing
+                </button>
+              </div>
+            </div>
           </div>
-          <span class="name-tag">You</span>
         </div>
 
-        <!-- Remote Participants Mini Tiles -->
-        <div class="tile-mini glass-panel" *ngFor="let p of webrtc.participants()">
-          <video #remoteVid autoplay playsinline [class.hidden]="p.isVideoMuted" [srcObject]="p.stream"></video>
-          <div class="avatar-mini" *ngIf="p.isVideoMuted">
-            <span>{{ p.displayName[0] }}</span>
+        <!-- Participants Gallery Strip: Keeps video caller faces visible during screen presentations -->
+        <div class="screenshare-participants-strip">
+          <div class="strip-tile glass-panel" [class.speaking]="webrtc.activeSpeakerId() === 'local'">
+            <video #localVideo autoplay playsinline muted [srcObject]="webrtc.localStream()" [class.hidden]="webrtc.isVideoMuted()"></video>
+            <div class="avatar-mini" *ngIf="webrtc.isVideoMuted()"><span>{{ displayName()[0] }}</span></div>
+            <span class="name-tag">You</span>
           </div>
-          <span class="name-tag">{{ p.displayName }}</span>
+
+          <div class="strip-tile glass-panel" *ngFor="let p of webrtc.participants()" [class.speaking]="webrtc.activeSpeakerId() === p.id">
+            <video #remoteVid autoplay playsinline [class.hidden]="p.isVideoMuted" [srcObject]="p.stream" (loadedmetadata)="onRemoteVideoLoaded($event)" (canplay)="onRemoteVideoLoaded($event)"></video>
+            <div class="avatar-mini" *ngIf="p.isVideoMuted"><span>{{ p.displayName[0] }}</span></div>
+            <span class="name-tag">{{ p.displayName }}</span>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Default Multi-party Grid Layout -->
-    <div class="grid-layout" *ngIf="!webrtc.isScreenSharing()" [attr.data-count]="totalParticipantsCount()">
+    <!-- Collaborative Whiteboard Stage Mode (Center Stage with Dynamic Resizing) -->
+    <div class="whiteboard-stage glass-panel" *ngIf="isWhiteboardActive() && whiteboardMode() === 'stage' && activeDrawer() !== 'whiteboard' && webrtc.activeScreenShares().length === 0">
+      <div class="wb-stage-header">
+        <div class="wb-stage-title-wrap">
+          <span class="material-symbols-outlined wb-badge-icon">draw</span>
+          <div>
+            <h3>Collaborative Whiteboard</h3>
+            <p class="wb-sharer-subtitle">Shared by <strong>{{ webrtc.whiteboardSharerName() || 'Participant' }}</strong> • 👥 Anyone on this call can draw & edit</p>
+          </div>
+        </div>
+
+        <div class="wb-stage-controls">
+          <!-- Collaboration Mode Indicator / Toggle -->
+          <div class="wb-collab-mode-pill" *ngIf="webrtc.isHost() || webrtc.whiteboardSharerId() === webrtc.getMyPeerId()">
+            <button 
+              class="collab-pill-btn" 
+              [class.active]="webrtc.whiteboardCollaborationMode() === 'everyone'" 
+              (click)="setWhiteboardCollaborationMode('everyone')"
+              title="Allow anyone to draw">
+              👥 Everyone Edits
+            </button>
+            <button 
+              class="collab-pill-btn" 
+              [class.active]="webrtc.whiteboardCollaborationMode() === 'presenter'" 
+              (click)="setWhiteboardCollaborationMode('presenter')"
+              title="Lock whiteboard to presenter only">
+              🔒 Presenter Only
+            </button>
+          </div>
+          <span class="wb-everyone-badge" *ngIf="!webrtc.isHost() && webrtc.whiteboardSharerId() !== webrtc.getMyPeerId()">
+            {{ webrtc.whiteboardCollaborationMode() === 'everyone' ? '👥 Anyone can edit' : '🔒 Presenter only' }}
+          </span>
+
+          <div class="wb-layout-modes">
+            <button class="wb-mode-btn" (click)="setWhiteboardMode('drawer')" title="Dock whiteboard to side drawer">
+              <span class="material-symbols-outlined">dock_to_right</span>
+            </button>
+            <button class="wb-mode-btn" (click)="setWhiteboardMode('fullscreen')" title="Fullscreen canvas">
+              <span class="material-symbols-outlined">fullscreen</span>
+            </button>
+          </div>
+
+          <button class="btn btn-secondary btn-sm" (click)="exportWhiteboard()" title="Export as PNG image">
+            <span class="material-symbols-outlined">download</span>
+            Save
+          </button>
+
+          <button class="btn btn-ghost btn-sm" (click)="clearWhiteboard()" title="Clear canvas">
+            <span class="material-symbols-outlined">delete_sweep</span>
+            Clear
+          </button>
+
+          <button class="btn btn-danger btn-sm" (click)="toggleWhiteboardShare()" *ngIf="webrtc.whiteboardSharerId() === webrtc.getMyPeerId() || webrtc.isHost()">
+            <span class="material-symbols-outlined">stop_screen_share</span>
+            Stop
+          </button>
+        </div>
+      </div>
+
+      <!-- Stage Drawing Toolbar -->
+      <div class="wb-stage-toolbar">
+        <div class="wb-tool-group">
+          <button 
+            class="wb-tool-btn" 
+            [class.active]="activeWbTool() === 'pen'" 
+            (click)="selectWbTool('pen')" 
+            title="Pen (Draw)">
+            <span class="material-symbols-outlined">edit</span>
+            <span>Pen</span>
+          </button>
+          <button 
+            class="wb-tool-btn" 
+            [class.active]="activeWbTool() === 'eraser'" 
+            (click)="selectWbTool('eraser')" 
+            title="Eraser">
+            <span class="material-symbols-outlined">ink_eraser</span>
+            <span>Eraser</span>
+          </button>
+        </div>
+
+        <div class="wb-divider"></div>
+
+        <!-- Color Palette -->
+        <div class="wb-color-group">
+          <button 
+            *ngFor="let c of wbColorPresets" 
+            class="color-swatch" 
+            [style.background-color]="c" 
+            [class.selected]="wbColor === c && activeWbTool() === 'pen'"
+            (click)="selectWbColor(c)"
+            [title]="c">
+          </button>
+          <label class="custom-color-label" title="Custom color">
+            <input type="color" [(ngModel)]="wbColor" (change)="selectWbColor(wbColor)" class="custom-color-input" />
+            <span class="material-symbols-outlined">palette</span>
+          </label>
+        </div>
+
+        <div class="wb-divider"></div>
+
+        <!-- Size presets -->
+        <div class="wb-size-group">
+          <span class="wb-size-label">Size:</span>
+          <button class="size-dot-btn" [class.active]="wbSize === 2" (click)="setWbSize(2)" title="Fine (2px)"><span class="dot d-sm"></span></button>
+          <button class="size-dot-btn" [class.active]="wbSize === 4" (click)="setWbSize(4)" title="Medium (4px)"><span class="dot d-md"></span></button>
+          <button class="size-dot-btn" [class.active]="wbSize === 8" (click)="setWbSize(8)" title="Bold (8px)"><span class="dot d-lg"></span></button>
+          <button class="size-dot-btn" [class.active]="wbSize === 16" (click)="setWbSize(16)" title="Extra (16px)"><span class="dot d-xl"></span></button>
+          <input type="range" min="1" max="24" [(ngModel)]="wbSize" class="wb-size-slider" />
+        </div>
+      </div>
+
+      <!-- Canvas Area with Participants Overlay Strip -->
+      <div class="wb-stage-canvas-wrap">
+        <canvas
+          #whiteboardCanvas
+          class="wb-stage-canvas"
+          (mousedown)="startDraw($event)"
+          (mousemove)="draw($event)"
+          (mouseup)="stopDraw()"
+          (mouseleave)="stopDraw()"
+          (touchstart)="startDrawTouch($event)"
+          (touchmove)="drawTouch($event)"
+          (touchend)="stopDraw()"
+          (touchcancel)="stopDraw()"
+        ></canvas>
+
+        <div class="wb-stage-video-strip">
+          <div class="strip-mini-tile glass-panel">
+            <video autoplay playsinline muted [srcObject]="webrtc.localStream()" [class.hidden]="webrtc.isVideoMuted()"></video>
+            <div class="avatar-mini" *ngIf="webrtc.isVideoMuted()"><span>{{ displayName()[0] }}</span></div>
+            <span class="name-tag">You</span>
+          </div>
+          <div class="strip-mini-tile glass-panel" *ngFor="let p of webrtc.participants()">
+            <video autoplay playsinline [class.hidden]="p.isVideoMuted" [srcObject]="p.stream" (loadedmetadata)="onRemoteVideoLoaded($event)" (canplay)="onRemoteVideoLoaded($event)"></video>
+            <div class="avatar-mini" *ngIf="p.isVideoMuted"><span>{{ p.displayName[0] }}</span></div>
+            <span class="name-tag">{{ p.displayName }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fullscreen Whiteboard Overlay Mode -->
+    <div class="whiteboard-fullscreen-overlay" *ngIf="isWhiteboardActive() && whiteboardMode() === 'fullscreen'">
+      <div class="wb-floating-toolbar glass-panel">
+        <div class="wb-toolbar-left">
+          <span class="material-symbols-outlined">draw</span>
+          <strong>Collaborative Whiteboard</strong>
+          <span class="wb-sub">Anyone can edit</span>
+        </div>
+        <div class="wb-tool-group">
+          <button class="wb-tool-btn" [class.active]="activeWbTool() === 'pen'" (click)="selectWbTool('pen')">
+            <span class="material-symbols-outlined">edit</span>
+          </button>
+          <button class="wb-tool-btn" [class.active]="activeWbTool() === 'eraser'" (click)="selectWbTool('eraser')">
+            <span class="material-symbols-outlined">ink_eraser</span>
+          </button>
+          <div class="wb-color-group">
+            <button *ngFor="let c of wbColorPresets" class="color-swatch" [style.background-color]="c" (click)="selectWbColor(c)"></button>
+          </div>
+        </div>
+        <div class="wb-toolbar-right">
+          <button class="btn btn-secondary btn-sm" (click)="exportWhiteboard()"><span class="material-symbols-outlined">download</span></button>
+          <button class="btn btn-ghost btn-sm" (click)="clearWhiteboard()"><span class="material-symbols-outlined">delete_sweep</span></button>
+          <button class="btn btn-primary btn-sm" (click)="setWhiteboardMode('stage')">
+            <span class="material-symbols-outlined">fullscreen_exit</span> Exit Fullscreen
+          </button>
+        </div>
+      </div>
+      <canvas
+        #whiteboardCanvas
+        class="wb-fullscreen-canvas"
+        (mousedown)="startDraw($event)"
+        (mousemove)="draw($event)"
+        (mouseup)="stopDraw()"
+        (mouseleave)="stopDraw()"
+        (touchstart)="startDrawTouch($event)"
+        (touchmove)="drawTouch($event)"
+        (touchend)="stopDraw()"
+        (touchcancel)="stopDraw()"
+      ></canvas>
+    </div>
+
+    <!-- Default Multi-party Grid Layout (When neither screenshare nor stage whiteboard is active) -->
+    <div class="grid-layout" *ngIf="webrtc.activeScreenShares().length === 0 && (!isWhiteboardActive() || whiteboardMode() === 'drawer' || activeDrawer() === 'whiteboard')" [attr.data-count]="totalParticipantsCount()">
       <!-- Local Participant Tile -->
       <div class="video-tile glass-panel" [class.speaking]="webrtc.activeSpeakerId() === 'local'">
-        <video #localVideo autoplay playsinline muted [class.hidden]="webrtc.isVideoMuted()"></video>
+        <video #localVideo autoplay playsinline muted [srcObject]="webrtc.localStream()" [class.hidden]="webrtc.isVideoMuted()"></video>
         
         <div class="cam-off-avatar" *ngIf="webrtc.isVideoMuted()">
           <div class="avatar-circle">
@@ -85,7 +314,7 @@
 
       <!-- Remote Participants Tiles -->
       <div class="video-tile glass-panel" *ngFor="let p of webrtc.participants()" [class.speaking]="webrtc.activeSpeakerId() === p.id">
-        <video #remoteVid autoplay playsinline [class.hidden]="p.isVideoMuted" [srcObject]="p.stream"></video>
+        <video #remoteVid autoplay playsinline [class.hidden]="p.isVideoMuted" [srcObject]="p.stream" (loadedmetadata)="onRemoteVideoLoaded($event)" (canplay)="onRemoteVideoLoaded($event)"></video>
         
         <div class="cam-off-avatar" *ngIf="p.isVideoMuted">
           <div class="avatar-circle">
@@ -102,103 +331,240 @@
           <span class="material-symbols-outlined mic-icon" [class.muted]="p.isAudioMuted">
             {{ p.isAudioMuted ? 'mic_off' : 'mic' }}
           </span>
+          <span class="material-symbols-outlined screen-badge" *ngIf="p.isScreenSharing" title="Sharing screen">present_to_all</span>
         </div>
+
+        <!-- Live Hand-Raise Badge -->
+        <div class="hand-raised-badge" *ngIf="p.isHandRaised">
+          <span>✋</span>
+        </div>
+
+        <!-- Live Reaction Badge on Tile -->
+        <div class="reaction-tile-badge" *ngIf="p.reaction">
+          <span>{{ p.reaction }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Whiteboard Live Shared Notification / Quick Open Banner -->
+    <div class="whiteboard-banner glass-panel" *ngIf="webrtc.isWhiteboardShared() && whiteboardMode() !== 'stage' && activeDrawer() !== 'whiteboard'">
+      <div class="wb-banner-info">
+        <span class="material-symbols-outlined wb-icon">draw</span>
+        <span><strong>{{ webrtc.whiteboardSharerName() || 'A participant' }}</strong> is sharing a collaborative whiteboard</span>
+      </div>
+      <div class="wb-banner-actions">
+        <button class="btn btn-primary btn-sm" (click)="setWhiteboardMode('stage')">
+          <span class="material-symbols-outlined">fullscreen</span>
+          Stage Mode
+        </button>
+        <button class="btn btn-secondary btn-sm" (click)="setWhiteboardMode('drawer')">
+          <span class="material-symbols-outlined">dock_to_right</span>
+          Side Dock
+        </button>
+      </div>
+    </div>
+
+    <!-- Dynamic Security Watermark Overlay -->
+    <div class="security-watermark-overlay" *ngIf="webrtc.isWatermarkEnabled()">
+      <div class="watermark-grid">
+        <span class="watermark-cell" *ngFor="let i of [1,2,3,4,5,6]">
+          {{ webrtc.watermarkText() || (displayName() + ' • ' + roomCode()) }}
+        </span>
+      </div>
+    </div>
+
+    <!-- Live caption bar with Multi-Language Translation -->
+    <div class="caption-bar" *ngIf="webrtc.isCaptionsEnabled() && webrtc.currentCaption() as cap">
+      <div class="caption-content">
+        <span class="caption-speaker">{{ cap.speaker }}:</span>
+        <span class="caption-text">{{ cap.text }}</span>
+      </div>
+      <div class="caption-translation" *ngIf="webrtc.translatedCaption() as trans">
+        <span class="trans-badge">{{ trans.lang | uppercase }}</span>
+        <span class="trans-text">{{ trans.text }}</span>
+      </div>
+      <select 
+        class="caption-lang-select" 
+        [ngModel]="webrtc.captionLanguage()" 
+        (ngModelChange)="webrtc.setCaptionLanguage($event)"
+        title="Live translation language"
+      >
+        <option value="en">English (Original)</option>
+        <option value="es">Spanish (Español)</option>
+        <option value="fr">French (Français)</option>
+        <option value="de">German (Deutsch)</option>
+        <option value="ja">Japanese (日本語)</option>
+      </select>
+    </div>
+
+    <!-- Floating Emoji Reactions Layer -->
+    <div class="floating-reactions-layer">
+      <div 
+        class="floating-emoji" 
+        *ngFor="let rx of floatingReactions()" 
+        [style.left.%]="rx.left">
+        {{ rx.emoji }}
       </div>
     </div>
   </main>
 
-  <!-- Slide-out Side Drawer -->
-  <aside class="side-drawer glass-panel" *ngIf="activeDrawer() !== 'none'">
-    <!-- In-Call Chat Drawer -->
-    <div class="drawer-content" *ngIf="activeDrawer() === 'chat'">
-      <div class="drawer-header">
-        <h3>In-call messages</h3>
-        <button class="close-btn" (click)="activeDrawer.set('none')">
-          <span class="material-symbols-outlined">close</span>
-        </button>
-      </div>
-
-      <div class="messages-container">
-        <div class="chat-info-alert">
-          <span class="material-symbols-outlined">info</span>
-          <span>Messages can only be seen by people in the call.</span>
-        </div>
-
-        <div class="chat-bubbles-list">
-          <div 
-            class="chat-bubble" 
-            *ngFor="let msg of webrtc.chatMessages()"
-            [class.mine]="msg.senderName === displayName()"
-          >
-            <div class="chat-meta">
-              <span class="sender">{{ msg.senderName }}</span>
-              <span class="time">{{ msg.timestamp | date:'shortTime' }}</span>
-            </div>
-            <div class="chat-text">{{ msg.content }}</div>
-          </div>
-          <div #chatBottom></div>
-        </div>
-      </div>
-
-      <div class="chat-input-bar">
-        <input 
-          type="text" 
-          placeholder="Send a message..." 
-          [(ngModel)]="chatInput" 
-          (keyup.enter)="sendChatMessage()"
-          class="form-input"
-        />
-        <button class="btn btn-primary btn-icon" (click)="sendChatMessage()">
-          <span class="material-symbols-outlined">send</span>
-        </button>
-      </div>
+  <!-- Slide-out Side Drawer (Dynamic Width for Resizable Whiteboard) -->
+  <aside 
+    class="side-drawer glass-panel" 
+    *ngIf="activeDrawer() !== 'none'"
+    [class.resizable-wb-drawer]="activeDrawer() === 'whiteboard'"
+    [style.width.px]="activeDrawer() === 'whiteboard' ? whiteboardWidth() : 380">
+    
+    <!-- Draggable Resize Handle for Whiteboard Drawer -->
+    <div 
+      class="drawer-resize-handle" 
+      *ngIf="activeDrawer() === 'whiteboard'"
+      (mousedown)="onResizeHandleMouseDown($event)"
+      (touchstart)="onResizeHandleTouchStart($event)"
+      title="Drag left/right to adjust whiteboard width">
+      <div class="resize-handle-bar"></div>
     </div>
+    <!-- In-Call Chat Drawer -->
+    <app-chat-drawer
+      *ngIf="activeDrawer() === 'chat'"
+      [messages]="webrtc.chatMessages()"
+      [displayName]="displayName()"
+      (closed)="activeDrawer.set('none')"
+      (messageSent)="sendChatMessage($event)">
+    </app-chat-drawer>
 
     <!-- Participants / People Drawer -->
-    <div class="drawer-content" *ngIf="activeDrawer() === 'people'">
+    <app-people-drawer
+      *ngIf="activeDrawer() === 'people'"
+      [totalCount]="totalParticipantsCount()"
+      [displayName]="displayName()"
+      [isLocalAudioMuted]="webrtc.isAudioMuted()"
+      [isHost]="isHost()"
+      [participants]="webrtc.participants()"
+      (closed)="activeDrawer.set('none')"
+      (shareInvite)="copyMeetingCode()"
+      (mutePeer)="webrtc.muteParticipant($event)"
+      (kickPeer)="kickParticipant($event.id, $event.name)"
+      (muteAll)="muteAll()"
+      (endAll)="endMeetingForAll()">
+    </app-people-drawer>
+
+    <!-- Collaborative & Resizable Whiteboard Drawer -->
+    <div class="drawer-content wb-drawer-content" *ngIf="activeDrawer() === 'whiteboard'">
       <div class="drawer-header">
-        <h3>People ({{ totalParticipantsCount() }})</h3>
-        <button class="close-btn" (click)="activeDrawer.set('none')">
-          <span class="material-symbols-outlined">close</span>
+        <div class="wb-title-group">
+          <h3>Whiteboard</h3>
+          <span class="wb-status-badge" *ngIf="webrtc.isWhiteboardShared()">
+            <span class="badge-dot pulse"></span>
+            Live Shared
+          </span>
+          <span class="wb-collab-tag">👥 Anyone Can Draw</span>
+        </div>
+
+        <div class="wb-header-actions">
+          <!-- Width adjustment controls -->
+          <div class="wb-width-controls" title="Adjust drawer width">
+            <button class="icon-tiny-btn" (click)="adjustWhiteboardWidth(-80)" title="Narrower drawer">−</button>
+            <span class="width-label">{{ whiteboardWidth() }}px</span>
+            <button class="icon-tiny-btn" (click)="adjustWhiteboardWidth(80)" title="Wider drawer">+</button>
+            <button class="icon-tiny-btn reset" (click)="resetWhiteboardWidth()" title="Reset width">↺</button>
+          </div>
+
+          <button 
+            class="btn btn-secondary btn-sm"
+            (click)="setWhiteboardMode('stage')"
+            title="Expand to center stage view">
+            <span class="material-symbols-outlined">fullscreen</span>
+            Stage
+          </button>
+
+          <button 
+            class="btn btn-sm" 
+            [ngClass]="webrtc.isWhiteboardShared() ? 'btn-danger' : 'btn-primary'"
+            (click)="toggleWhiteboardShare()"
+            title="Toggle whiteboard sharing with all participants">
+            <span class="material-symbols-outlined">{{ webrtc.isWhiteboardShared() ? 'stop_screen_share' : 'screen_share' }}</span>
+            <span>{{ webrtc.isWhiteboardShared() ? 'Stop' : 'Share' }}</span>
+          </button>
+
+          <button class="close-btn" (click)="activeDrawer.set('none')">
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Whiteboard Drawer Toolbar -->
+      <div class="wb-toolbar">
+        <div class="wb-tool-group">
+          <button 
+            class="wb-tool-btn" 
+            [class.active]="activeWbTool() === 'pen'" 
+            (click)="selectWbTool('pen')" 
+            title="Pen (Draw)">
+            <span class="material-symbols-outlined">edit</span>
+          </button>
+          <button 
+            class="wb-tool-btn" 
+            [class.active]="activeWbTool() === 'eraser'" 
+            (click)="selectWbTool('eraser')" 
+            title="Eraser">
+            <span class="material-symbols-outlined">ink_eraser</span>
+          </button>
+        </div>
+
+        <div class="wb-color-group">
+          <button 
+            *ngFor="let c of wbColorPresets" 
+            class="color-swatch-sm" 
+            [style.background-color]="c" 
+            [class.selected]="wbColor === c && activeWbTool() === 'pen'"
+            (click)="selectWbColor(c)"
+            [title]="c">
+          </button>
+          <label class="custom-color-label-sm" title="Custom color">
+            <input type="color" [(ngModel)]="wbColor" (change)="selectWbColor(wbColor)" class="custom-color-input" />
+            <span class="material-symbols-outlined">palette</span>
+          </label>
+        </div>
+
+        <div class="wb-size-slider-wrap">
+          <input type="range" min="1" max="20" [(ngModel)]="wbSize" class="wb-size-slider" title="Pen size" />
+          <span class="size-val">{{ wbSize }}px</span>
+        </div>
+
+        <button class="btn btn-ghost btn-sm" (click)="exportWhiteboard()" title="Save as PNG">
+          <span class="material-symbols-outlined">download</span>
+        </button>
+
+        <button class="btn btn-ghost btn-sm" (click)="clearWhiteboard()" title="Clear canvas">
+          <span class="material-symbols-outlined">delete_sweep</span>
         </button>
       </div>
 
-      <div class="invite-banner">
-        <button class="btn btn-secondary btn-large" (click)="copyMeetingCode()">
-          <span class="material-symbols-outlined">person_add</span>
-          Share invite link
-        </button>
-      </div>
-
-      <div class="attendees-list">
-        <!-- You -->
-        <div class="attendee-item">
-          <div class="attendee-avatar">{{ displayName()[0] }}</div>
-          <div class="attendee-name">
-            <span>{{ displayName() }} (You)</span>
-            <span class="host-tag">Host</span>
-          </div>
-          <div class="attendee-icons">
-            <span class="material-symbols-outlined" [class.muted]="webrtc.isAudioMuted()">
-              {{ webrtc.isAudioMuted() ? 'mic_off' : 'mic' }}
-            </span>
-          </div>
-        </div>
-
-        <!-- Remotes -->
-        <div class="attendee-item" *ngFor="let p of webrtc.participants()">
-          <div class="attendee-avatar">{{ p.displayName[0] }}</div>
-          <div class="attendee-name">
-            <span>{{ p.displayName }}</span>
-          </div>
-          <div class="attendee-icons">
-            <span class="material-symbols-outlined" [class.muted]="p.isAudioMuted">
-              {{ p.isAudioMuted ? 'mic_off' : 'mic' }}
-            </span>
-          </div>
-        </div>
-      </div>
+      <canvas
+        #whiteboardCanvas
+        class="wb-canvas"
+        (mousedown)="startDraw($event)"
+        (mousemove)="draw($event)"
+        (mouseup)="stopDraw()"
+        (mouseleave)="stopDraw()"
+        (touchstart)="startDrawTouch($event)"
+        (touchmove)="drawTouch($event)"
+        (touchend)="stopDraw()"
+        (touchcancel)="stopDraw()"
+      ></canvas>
     </div>
+
+    <!-- Gap #11: Polls Drawer -->
+    <app-polls-drawer
+      *ngIf="activeDrawer() === 'polls'"
+      [activePoll]="webrtc.activePoll()"
+      [isHost]="isHost()"
+      (closed)="activeDrawer.set('none')"
+      (voted)="votePoll($event.pollId, $event.optionId)"
+      (created)="onCreatePoll($event)"
+      (validationError)="showToast($event)">
+    </app-polls-drawer>
   </aside>
 
   <!-- Google Meet Floating Pill Control Bar -->
@@ -283,6 +649,93 @@
         <span class="count-badge">{{ totalParticipantsCount() }}</span>
       </button>
 
+      <!-- Collaborative Whiteboard -->
+      <button
+        class="action-btn"
+        [class.selected]="isWhiteboardActive()"
+        (click)="toggleWhiteboard()"
+        title="Collaborative Whiteboard (Anyone can draw)"
+      >
+        <span class="material-symbols-outlined">draw</span>
+      </button>
+
+      <!-- Gap #11: Live Poll -->
+      <button
+        class="action-btn"
+        [class.selected]="activeDrawer() === 'polls'"
+        (click)="toggleDrawer('polls')"
+        title="Live polls"
+      >
+        <span class="material-symbols-outlined">poll</span>
+      </button>
+
+      <!-- Gap #11: Captions toggle -->
+      <button
+        class="action-btn"
+        [class.selected]="webrtc.isCaptionsEnabled()"
+        (click)="toggleCaptions()"
+        title="Live captions"
+      >
+        <span class="material-symbols-outlined">closed_caption</span>
+      </button>
+
+      <!-- Gap #11: AI Summary -->
+      <button
+        class="action-btn"
+        (click)="generateSummary()"
+        title="AI meeting summary"
+      >
+        <span class="material-symbols-outlined">auto_awesome</span>
+      </button>
+
+      <!-- In-call Emoji Reactions -->
+      <div class="reaction-container">
+        <div class="reaction-tray glass-panel" *ngIf="showReactionTray()">
+          <button 
+            class="reaction-emoji-btn" 
+            *ngFor="let em of reactionEmojis" 
+            (click)="triggerReaction(em)">
+            {{ em }}
+          </button>
+        </div>
+        <button 
+          class="action-btn" 
+          [class.selected]="showReactionTray()" 
+          (click)="toggleReactionTray()"
+          title="Send a reaction">
+          <span class="material-symbols-outlined">add_reaction</span>
+        </button>
+      </div>
+
+      <!-- Document Picture-in-Picture -->
+      <button 
+        class="action-btn" 
+        (click)="togglePiP()"
+        title="Floating Picture-in-Picture window"
+      >
+        <span class="material-symbols-outlined">picture_in_picture_alt</span>
+      </button>
+
+      <!-- Security Watermark Toggle (Host only) -->
+      <button 
+        class="action-btn" 
+        *ngIf="isHost()"
+        [class.selected]="webrtc.isWatermarkEnabled()"
+        (click)="toggleWatermark()"
+        title="Dynamic Security Watermark"
+      >
+        <span class="material-symbols-outlined">verified_user</span>
+      </button>
+
+      <!-- Settings & Device Selector -->
+      <button 
+        class="action-btn" 
+        [class.selected]="showSettingsModal()" 
+        (click)="openSettingsModal()"
+        title="Audio & Video Settings">
+        <span class="material-symbols-outlined">settings</span>
+      </button>
+
       <!-- Leave Call -->
       <button class="action-btn leave-btn" (click)="leaveCall()" title="Leave call">
         <span class="material-symbols-outlined">call_end</span>
@@ -290,9 +743,97 @@
     </div>
   </footer>
 
+  <!-- Fix #20: Host Knock Admission Modal -->
+  <div class="knock-modal-backdrop" *ngIf="webrtc.pendingKnock() as knock">
+    <div class="knock-modal">
+      <div class="knock-modal-header">
+        <span class="material-symbols-outlined knock-icon">door_front</span>
+        <h3>Join Request</h3>
+      </div>
+      <p class="knock-message">
+        <strong>{{ knock.knocker_name }}</strong> is asking to join the meeting.
+      </p>
+      <div class="knock-actions">
+        <button class="btn btn-secondary" (click)="webrtc.respondToKnock(knock.knocker_id, false)">
+          Deny
+        </button>
+        <button class="btn btn-primary" (click)="webrtc.respondToKnock(knock.knocker_id, true)">
+          Admit
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast" *ngIf="toastMessage() as msg">
     <span class="material-symbols-outlined">check_circle</span>
     <span>{{ msg }}</span>
+  </div>
+
+  <!-- Gap #11: AI Summary Modal -->
+  <app-summary-modal
+    [visible]="showSummaryModal()"
+    [loading]="summaryLoading()"
+    [summaryData]="summaryData()"
+    (closed)="closeSummaryModal()">
+  </app-summary-modal>
+
+  <!-- Audio & Video Settings Modal -->
+  <app-settings-modal
+    [visible]="showSettingsModal()"
+    [cameras]="availableCameras()"
+    [mics]="availableMics()"
+    [speakers]="availableSpeakers()"
+    [selectedCameraId]="selectedCameraId()"
+    [selectedMicId]="selectedMicId()"
+    [selectedSpeakerId]="selectedSpeakerId()"
+    [localAudioLevel]="webrtc.localAudioLevel()"
+    [blurMode]="webrtc.backgroundBlurMode()"
+    (closed)="showSettingsModal.set(false)"
+    (cameraSelected)="selectCamera($event)"
+    (micSelected)="selectMicrophone($event)"
+    (blurModeSelected)="setBlurMode($event)">
+  </app-settings-modal>
+
+  <!-- HTML Confirmation Modal (Zero js confirm) -->
+  <div class="modal-backdrop" *ngIf="confirmDialog() as cd" (click)="confirmDialog.set(null)">
+    <div class="modal-card" style="max-width: 440px;" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-title-with-icon">
+          <span class="material-symbols-outlined modal-icon" style="color: #f59e0b;">warning</span>
+          <span class="modal-title">{{ cd.title }}</span>
+        </div>
+        <button class="icon-btn-ghost" (click)="confirmDialog.set(null)">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.95rem; line-height: 1.5; color: var(--text-secondary); margin: 8px 0;">{{ cd.message }}</p>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+        <button class="btn btn-secondary" (click)="confirmDialog.set(null)">Cancel</button>
+        <button class="btn btn-danger" (click)="cd.onConfirm()">{{ cd.confirmText || 'Confirm' }}</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HTML Disconnection Notice Dialog (Zero js alert) -->
+  <div class="modal-backdrop" *ngIf="webrtc.disconnectionNotice() as dn" (click)="webrtc.disconnectionNotice.set(null)">
+    <div class="modal-card" style="max-width: 440px;" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-title-with-icon">
+          <span class="material-symbols-outlined modal-icon" [style.color]="dn.type === 'error' ? '#ef4444' : '#f59e0b'">
+            {{ dn.type === 'error' ? 'error' : (dn.type === 'warning' ? 'warning' : 'info') }}
+          </span>
+          <span class="modal-title">{{ dn.title }}</span>
+        </div>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.95rem; line-height: 1.5; color: var(--text-secondary); margin: 8px 0;">{{ dn.message }}</p>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end;">
+        <button class="btn btn-primary" (click)="webrtc.disconnectionNotice.set(null)">Understood</button>
+      </div>
+    </div>
   </div>
 </div>

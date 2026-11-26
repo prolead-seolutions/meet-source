@@ -1,0 +1,97 @@
+<div class="modal-backdrop" *ngIf="visible()" (click)="closed.emit()">
+  <div class="modal-card settings-card" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <div class="modal-title-with-icon">
+        <span class="material-symbols-outlined modal-icon">settings</span>
+        <h3>Audio &amp; Video Settings</h3>
+      </div>
+      <button class="close-btn" (click)="closed.emit()">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </div>
+
+    <div class="modal-body settings-body">
+      <div class="settings-section">
+        <label class="settings-label">
+          <span class="material-symbols-outlined">videocam</span>
+          Camera
+        </label>
+        <select
+          class="form-select"
+          [ngModel]="selectedCameraId()"
+          (ngModelChange)="cameraSelected.emit($event)">
+          <option value="" disabled>Select a Camera</option>
+          <option *ngFor="let cam of cameras()" [value]="cam.deviceId">
+            {{ cam.label || 'Camera ' + cam.deviceId.slice(0, 5) }}
+          </option>
+        </select>
+      </div>
+
+      <div class="settings-section">
+        <label class="settings-label">
+          <span class="material-symbols-outlined">mic</span>
+          Microphone
+        </label>
+        <select
+          class="form-select"
+          [ngModel]="selectedMicId()"
+          (ngModelChange)="micSelected.emit($event)">
+          <option value="" disabled>Select a Microphone</option>
+          <option *ngFor="let mic of mics()" [value]="mic.deviceId">
+            {{ mic.label || 'Microphone ' + mic.deviceId.slice(0, 5) }}
+          </option>
+        </select>
+        <div class="audio-meter-bar">
+          <div class="audio-level-fill" [style.width.%]="localAudioLevel()"></div>
+        </div>
+      </div>
+
+      <div class="settings-section" *ngIf="speakers().length > 0">
+        <label class="settings-label">
+          <span class="material-symbols-outlined">volume_up</span>
+          Speakers
+        </label>
+        <select class="form-select" [ngModel]="selectedSpeakerId()">
+          <option value="" disabled>Select Output Device</option>
+          <option *ngFor="let spk of speakers()" [value]="spk.deviceId">
+            {{ spk.label || 'Speaker ' + spk.deviceId.slice(0, 5) }}
+          </option>
+        </select>
+      </div>
+
+      <div class="settings-section">
+        <label class="settings-label">
+          <span class="material-symbols-outlined">blur_on</span>
+          Virtual Background
+        </label>
+        <div class="bg-blur-options">
+          <button
+            class="blur-opt-btn"
+            [class.active]="blurMode() === 'none'"
+            (click)="blurModeSelected.emit('none')">
+            <span class="material-symbols-outlined">block</span>
+            Off
+          </button>
+          <button
+            class="blur-opt-btn"
+            [class.active]="blurMode() === 'blur'"
+            (click)="blurModeSelected.emit('blur')">
+            <span class="material-symbols-outlined">blur_on</span>
+            Soft Blur
+          </button>
+          <button
+            class="blur-opt-btn"
+            [class.active]="blurMode() === 'heavy'"
+            (click)="blurModeSelected.emit('heavy')">
+            <span class="material-symbols-outlined">lens_blur</span>
+            Heavy Blur
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn btn-primary" (click)="closed.emit()">Done</button>
+    </div>
+  </div>
+</div>

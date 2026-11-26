@@ -2,6 +2,10 @@ package sfu
 
 import (
 	"fmt"
+	"log"
+	"net"
+	"os"
+	"strconv"
 	"sync"
 
 	"github.com/pion/interceptor"
@@ -10,11 +14,12 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// SFU manages real-time WebRTC audio/video/screen routing across rooms
+// SettingEngine is stored so CreatePeerConnection can use it
 type SFU struct {
-	api   *webrtc.API
-	rooms map[string]*Room
-	mu    sync.RWMutex
+	api     *webrtc.API
+	roomsv  map[string]*Room
+	mu      sync.RWMutex
+	settings *webrtc.SettingEngine
 }
 
 func NewSFU() (*SFU, error) {
@@ -34,7 +39,7 @@ func NewSFU() (*SFU, error) {
 		return nil, fmt.Errorf("register opus: %w", err)
 	}
 
-	// Video RTCP feedback with Google REMB, NACK, FIR, and PLI
+	// Video RTCP feedback with Google REMB, NACK, FIR, PLI, and TWCC
 	videoRTCPFeedback := []webrtc.RTCPFeedback{
 		{Type: "goog-remb", Parameter: ""},
 		{Type: "ccm", Parameter: "fir"},
@@ -48,8 +53,6 @@ func NewSFU() (*SFU, error) {
 		RTPCodecCapability: webrtc.RTPCodecCapability{
 			MimeType:     webrtc.MimeTypeVP8,
 			ClockRate:    90000,
-			Channels:     0,
-			SDPFmtpLine:  "",
 			RTCPFeedback: videoRTCPFeedback,
 		},
 		PayloadType: 96,
@@ -57,12 +60,25 @@ func NewSFU() (*SFU, error) {
 		return nil, fmt.Errorf("register vp8: %w", err)
 	}
 
+	// Fix #18: Register VP9 video codec for better compression at lower bandwidth
+	if err := mediaEngine.RegisterCodec(webrtc.RTPCodecParameters{
+		RTPCodecCapability: webrtc.RTPCodecCapability{
+			MimeType:     webrtc.MimeTypeVP9,
+			ClockRate:    90000,
+			SDPFmtpLine:  "profile-id=0",
+			RTCPFeedback: videoRTCPFeedback,
+		},
+		PayloadType: 98,
+	}, webrtc.RTPCodecTypeVideo); err != nil {
+		// VP9 not critical — log and continue
+		fmt.Printf("[SFU] VP9 registration warning: %v\n", err)
+	}
+
 	// Register H264 video codec
 	if err := mediaEngine.RegisterCodec(webrtc.RTPCodecParameters{
 		RTPCodecCapability: webrtc.RTPCodecCapability{
 			MimeType:     webrtc.MimeTypeH264,
 			ClockRate:    90000,
-			Channels:     0,
 			SDPFmtpLine:  "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
 			RTCPFeedback: videoRTCPFeedback,
 		},
@@ -78,9 +94,9 @@ func NewSFU() (*SFU, error) {
 		"urn:ietf:params:rtp-hdrext:sdes:mid",
 		"urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id",
 	} {
-		if err := mediaEngine.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: ext}, webrtc.RTPCodecTypeVideo); err != nil {
-			return nil, err
-		}
+		// Register for both audio and video where applicable
+		_ = mediaEngine.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: ext}, webrtc.RTPCodecTypeVideo)
+		_ = mediaEngine.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: ext}, webrtc.RTPCodecTypeAudio)
 	}
 
 	interceptorRegistry := &interceptor.Registry{}
@@ -101,26 +117,67 @@ func NewSFU() (*SFU, error) {
 		return nil, fmt.Errorf("register default interceptors: %w", err)
 	}
 
+	settingEngine := webrtc.SettingEngine{}
+
+	// For localhost / dev: gather loopback candidates so ICE works without STUN.
+	// In production set PUBLIC_IP env var to your server's public IP.
+	publicIP := os.Getenv("PUBLIC_IP")
+	if publicIP != "" {
+		settingEngine.SetNAT1To1IPs([]string{publicIP}, webrtc.ICECandidateTypeHost)
+	} else {
+		// Gather loopback + local network candidates (works for localhost dev)
+		settingEngine.SetNetworkTypes([]webrtc.NetworkType{
+			webrtc.NetworkTypeUDP4,
+			webrtc.NetworkTypeTCP4,
+		})
+	}
+
+	// Ephemeral UDP port range for media forwarding (matches Docker Compose 50000-50100)
+	portMin := uint16(50000)
+	portMax := uint16(50100)
+	if minStr := os.Getenv("UDP_PORT_MIN"); minStr != "" {
+		if val, err := strconv.ParseUint(minStr, 10, 16); err == nil {
+			portMin = uint16(val)
+		}
+	}
+	if maxStr := os.Getenv("UDP_PORT_MAX"); maxStr != "" {
+		if val, err := strconv.ParseUint(maxStr, 10, 16); err == nil {
+			portMax = uint16(val)
+		}
+	}
+	if portMin > 0 && portMax >= portMin {
+		if err := settingEngine.SetEphemeralUDPPortRange(portMin, portMax); err != nil {
+			log.Printf("[SFU] Warning: failed to set ephemeral UDP port range (%d-%d): %v", portMin, portMax, err)
+		} else {
+			log.Printf("[SFU] Configured ephemeral UDP media port range: %d-%d", portMin, portMax)
+		}
+	}
+
 	api := webrtc.NewAPI(
 		webrtc.WithMediaEngine(mediaEngine),
 		webrtc.WithInterceptorRegistry(interceptorRegistry),
+		webrtc.WithSettingEngine(settingEngine),
 	)
 
 	return &SFU{
-		api:   api,
-		rooms: make(map[string]*Room),
+		api:      api,
+		roomsv:   make(map[string]*Room),
+		settings: &settingEngine,
 	}, nil
 }
 
 // GetOrCreateRoom returns the SFU room instance for a given room code
-func (s *SFU) GetOrCreateRoom(roomCode string) *Room {
+func (s *SFU) GetOrCreateRoom(roomCode string, maxParticipants int) *Room {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	room, exists := s.rooms[roomCode]
+	room, exists := s.roomsv[roomCode]
 	if !exists {
 		room = NewRoom(roomCode, s.api)
-		s.rooms[roomCode] = room
+		if maxParticipants > 0 {
+			room.MaxParticipants = maxParticipants
+		}
+		s.roomsv[roomCode] = room
 	}
 	return room
 }
@@ -130,23 +187,46 @@ func (s *SFU) RemoveRoom(roomCode string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if room, exists := s.rooms[roomCode]; exists {
+	if room, exists := s.roomsv[roomCode]; exists {
 		room.Close()
-		delete(s.rooms, roomCode)
+		delete(s.roomsv, roomCode)
 	}
 }
 
-// CreatePeerConnection creates a new WebRTC PeerConnection with default STUN config
+// CreatePeerConnection creates a new WebRTC PeerConnection.
+// The SFU is server-side — it does NOT need external STUN (it has a fixed IP).
+// Using empty ICEServers avoids failed STUN lookups that corrupt ICE keepalives.
 func (s *SFU) CreatePeerConnection() (*webrtc.PeerConnection, error) {
 	config := webrtc.Configuration{
-		ICEServers: []webrtc.ICEServer{
-			{
-				URLs: []string{
-					"stun:stun.l.google.com:19302",
-					"stun:stun1.l.google.com:19302",
-				},
-			},
-		},
+		ICEServers: []webrtc.ICEServer{}, // no STUN needed on the server side
 	}
 	return s.api.NewPeerConnection(config)
+}
+
+// localIPs returns the machine's non-loopback IPv4 addresses for candidate logging.
+func localIPs() []string {
+	var ips []string
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ips
+	}
+	for _, iface := range ifaces {
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch v := addr.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip != nil && !ip.IsLoopback() && ip.To4() != nil {
+				ips = append(ips, ip.String())
+			}
+		}
+	}
+	return ips
 }

@@ -12,6 +12,7 @@ import (
 
 type ProjectUsecase interface {
 	CreateProject(ctx context.Context, name, org, webhook string) (*entity.Project, error)
+	CreateProjectForOwner(ctx context.Context, ownerID, name, org, webhook string) (*entity.Project, error)
 	GetProject(ctx context.Context, id string) (*entity.Project, error)
 	ListProjects(ctx context.Context) ([]entity.Project, error)
 	DeleteProject(ctx context.Context, id string) error
@@ -26,6 +27,10 @@ func NewProjectUsecase(projectRepo repository.ProjectRepository) ProjectUsecase 
 }
 
 func (u *projectUsecase) CreateProject(ctx context.Context, name, org, webhook string) (*entity.Project, error) {
+	return u.CreateProjectForOwner(ctx, "", name, org, webhook)
+}
+
+func (u *projectUsecase) CreateProjectForOwner(ctx context.Context, ownerID, name, org, webhook string) (*entity.Project, error) {
 	if name == "" {
 		return nil, errors.New("project name is required")
 	}
@@ -35,6 +40,7 @@ func (u *projectUsecase) CreateProject(ctx context.Context, name, org, webhook s
 
 	p := &entity.Project{
 		ID:           uuid.New().String(),
+		OwnerID:      ownerID,
 		Name:         name,
 		Organization: org,
 		WebhookURL:   webhook,

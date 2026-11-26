@@ -1,74 +1,144 @@
 package ws
 
 import (
-	"context"
 	"encoding/json"
 	"log"
 	"net/http"
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
+	"golang.org/x/time/rate"
 
+	"prolead-meet/backend/internal/delivery/http/middleware"
+	"prolead-meet/backend/internal/domain/repository"
 	"prolead-meet/backend/internal/infrastructure/sfu"
 	"prolead-meet/backend/internal/infrastructure/webhook"
 	"prolead-meet/backend/internal/usecase"
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool {
-		return true // Allow all origins for dev/API testing
-	},
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
-}
-
+// Hub coordinates WebSocket signaling, room membership, and in-call state.
 type Hub struct {
 	roomUsecase       usecase.RoomUsecase
 	apiKeyUsecase     usecase.APIKeyUsecase
+	projectUsecase    usecase.ProjectUsecase
+	tokenUsecase      usecase.TokenUsecase
 	sfu               *sfu.SFU
 	webhookDispatcher webhook.Dispatcher
+	chatRepo          repository.ChatRepository
+	originPolicy      *middleware.OriginPolicy
+	upgrader          websocket.Upgrader
 
 	// roomCode -> map[peerID]*Client
 	rooms map[string]map[string]*Client
-	mu    sync.RWMutex
+
+	// roomCode -> map[knockerID]*Client (pending knockers waiting for host approval)
+	waitingKnockers map[string]map[string]*Client
+
+	// In-call shared state preserved for late joiners
+	whiteboardHistory map[string][]WhiteboardPayload
+	activePolls       map[string]*PollPayload
+
+	mu sync.RWMutex
 }
 
 func NewHub(
 	roomUsecase usecase.RoomUsecase,
 	apiKeyUsecase usecase.APIKeyUsecase,
+	projectUsecase usecase.ProjectUsecase,
+	tokenUsecase usecase.TokenUsecase,
 	sfuEngine *sfu.SFU,
 	webhookDispatcher webhook.Dispatcher,
+	chatRepo repository.ChatRepository,
 ) *Hub {
+	originPolicy := middleware.NewOriginPolicyFromEnv()
 	return &Hub{
 		roomUsecase:       roomUsecase,
 		apiKeyUsecase:     apiKeyUsecase,
+		projectUsecase:    projectUsecase,
+		tokenUsecase:      tokenUsecase,
 		sfu:               sfuEngine,
 		webhookDispatcher: webhookDispatcher,
+		chatRepo:          chatRepo,
+		originPolicy:      originPolicy,
+		upgrader: websocket.Upgrader{
+			CheckOrigin: func(r *http.Request) bool {
+				return originPolicy.IsAllowed(r.Header.Get("Origin"))
+			},
+			ReadBufferSize:  4096,
+			WriteBufferSize: 4096,
+		},
 		rooms:             make(map[string]map[string]*Client),
+		waitingKnockers:   make(map[string]map[string]*Client),
+		whiteboardHistory: make(map[string][]WhiteboardPayload),
+		activePolls:       make(map[string]*PollPayload),
 	}
 }
 
+// ServeWS upgrades an HTTP connection after validating optional API key or participant token.
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
-	conn, err := upgrader.Upgrade(w, r, nil)
+	rawKey := r.URL.Query().Get("api_key")
+	if rawKey == "" {
+		rawKey = r.Header.Get("X-API-Key")
+	}
+
+	var projectID string
+	if rawKey != "" {
+		apiKey, err := h.apiKeyUsecase.ValidateKey(r.Context(), rawKey)
+		if err != nil {
+			http.Error(w, `{"error":"invalid api key"}`, http.StatusUnauthorized)
+			return
+		}
+		projectID = apiKey.ProjectID
+	}
+
+	rawToken := r.URL.Query().Get("token")
+	var tokenClaims *usecase.ParticipantClaims
+	if rawToken != "" && h.tokenUsecase != nil {
+		claims, err := h.tokenUsecase.ValidateToken(r.Context(), rawToken)
+		if err != nil {
+			http.Error(w, `{"error":"invalid or expired participant token"}`, http.StatusUnauthorized)
+			return
+		}
+		tokenClaims = claims
+		if projectID == "" {
+			projectID = claims.ProjectID
+		}
+	}
+
+	conn, err := h.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("[WS] Upgrade error: %v", err)
 		return
 	}
 
+	limiter := rate.NewLimiter(rate.Limit(50), 100)
+
 	client := &Client{
-		Hub:  h,
-		Conn: conn,
-		Send: make(chan []byte, 256),
+		Hub:               h,
+		Conn:              conn,
+		Send:              make(chan []byte, 512),
+		SendPrio:          make(chan []byte, 128),
+		AuthenticatedPID:  projectID,
+		TokenClaims:       tokenClaims,
+		IsListener:        tokenClaims != nil && tokenClaims.Role == "listener",
+		pendingCandidates: make([]webrtc.ICECandidateInit, 0),
+		rateLimiter:       limiter,
 	}
 
 	go client.WritePump()
 	go client.ReadPump()
 }
 
+// HandleMessage dispatches an incoming WebSocket message from a client.
 func (h *Hub) HandleMessage(client *Client, msg *Message) {
+	isSignaling := msg.Type == TypeJoin || msg.Type == TypeOffer || msg.Type == TypeAnswer || msg.Type == TypeCandidate
+	if !isSignaling && !client.rateLimiter.Allow() {
+		log.Printf("[WS] Rate limit exceeded for peer %s (type %s)", client.PeerID, msg.Type)
+		return
+	}
+
 	switch msg.Type {
 	case TypeJoin:
 		var payload JoinPayload
@@ -104,216 +174,218 @@ func (h *Hub) HandleMessage(client *Client, msg *Message) {
 
 	case TypeMediaState:
 		var payload MediaStatePayload
-		if err := json.Unmarshal(msg.Payload, &payload); err != nil {
-			return
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.handleMediaState(client, &payload)
 		}
-		h.handleMediaState(client, &payload)
 
 	case TypeChatMessage:
 		var payload ChatMessagePayload
-		if err := json.Unmarshal(msg.Payload, &payload); err != nil {
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.handleChatMessage(client, &payload)
+		}
+
+	case TypeCaption:
+		var payload CaptionPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			payload.SpeakerID = client.PeerID
+			payload.SpeakerName = client.DisplayName
+			payload.Timestamp = time.Now().UnixMilli()
+			h.broadcastToRoom(client.RoomCode, "", TypeCaption, payload)
+		}
+
+	case TypeHostAction:
+		if !client.IsHost {
+			client.SendJSON(TypeError, ErrorPayload{Message: "host privileges required"})
 			return
 		}
-		h.handleChatMessage(client, &payload)
+		var payload HostActionPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.handleHostAction(client, &payload)
+		}
+
+	case TypeWhiteboard:
+		if client.IsListener {
+			client.SendJSON(TypeError, ErrorPayload{Message: "listener role cannot modify whiteboard"})
+			return
+		}
+		var payload WhiteboardPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.handleWhiteboard(client, &payload)
+		}
+
+	case TypePollCreated:
+		if client.IsListener {
+			client.SendJSON(TypeError, ErrorPayload{Message: "listener role cannot create polls"})
+			return
+		}
+		var payload PollPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.handlePollCreated(client, &payload)
+		}
+
+	case TypePollVote:
+		var payload PollVotePayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.handlePollVote(client, &payload)
+		}
+
+	case TypeHandRaise:
+		var payload HandRaisePayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			payload.PeerID = client.PeerID
+			payload.SenderName = client.DisplayName
+			h.broadcastToRoom(client.RoomCode, "", TypeHandRaise, payload)
+		}
+
+	case TypeReaction:
+		var payload ReactionPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			payload.PeerID = client.PeerID
+			payload.SenderName = client.DisplayName
+			h.broadcastToRoom(client.RoomCode, "", TypeReaction, payload)
+		}
+
+	case TypeScreenShareStarted:
+		if client.IsListener {
+			client.SendJSON(TypeError, ErrorPayload{Message: "listener role cannot share screen"})
+			return
+		}
+		h.handleScreenShareState(client, msg.Payload, true)
+
+	case TypeScreenShareStopped:
+		h.handleScreenShareState(client, msg.Payload, false)
+
+	case TypeKnockRequest:
+		var payload KnockPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.handleKnockRequest(client, &payload)
+		}
+
+	case TypeKnockDecision:
+		if !client.IsHost {
+			return
+		}
+		var payload KnockDecisionPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.handleKnockDecision(client, &payload)
+		}
+
+	case TypeBreakoutCreate:
+		if !client.IsHost {
+			client.SendJSON(TypeError, ErrorPayload{Message: "host privileges required for breakouts"})
+			return
+		}
+		var payload BreakoutCreatePayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.broadcastToRoom(client.RoomCode, "", TypeBreakoutCreate, payload)
+		}
+
+	case TypeBreakoutMove:
+		if !client.IsHost {
+			return
+		}
+		var payload BreakoutMovePayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.broadcastToRoom(client.RoomCode, "", TypeBreakoutMove, payload)
+		}
+
+	case TypeBreakoutEnd:
+		if !client.IsHost {
+			return
+		}
+		var payload BreakoutEndPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.broadcastToRoom(client.RoomCode, "", TypeBreakoutEnd, payload)
+		}
+
+	case TypeWatermark:
+		if !client.IsHost {
+			return
+		}
+		var payload WatermarkPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			h.broadcastToRoom(client.RoomCode, "", TypeWatermark, payload)
+		}
+
+	case TypeQualityStats:
+		var payload QualityStatsPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err == nil {
+			if payload.PacketLoss > 5.0 || payload.RTTMs > 300 {
+				log.Printf("[QualityAlert] Peer %s in room %s degradation: RTT=%.1fms, Loss=%.1f%%, Bitrate=%.1fkbps",
+					client.PeerID, client.RoomCode, payload.RTTMs, payload.PacketLoss, payload.BitrateKbps)
+			}
+		}
 
 	case TypePing:
 		client.SendJSON(TypePong, map[string]string{"status": "ok"})
 	}
 }
 
-func (h *Hub) handleJoin(client *Client, payload *JoinPayload) {
-	roomCode := payload.RoomCode
-	if roomCode == "" {
-		client.SendJSON(TypeError, ErrorPayload{Message: "room_code is required"})
-		return
-	}
-
-	// Verify room exists in database or auto-create if valid
-	ctx := context.Background()
-	_, err := h.roomUsecase.GetRoomByCode(ctx, roomCode)
-	if err != nil {
-		// Auto-create room for instant Google Meet style joining
-		_, err = h.roomUsecase.CreateRoom(ctx, "", "Instant Meeting", roomCode)
-		if err != nil {
-			client.SendJSON(TypeError, ErrorPayload{Message: "unable to join room: " + err.Error()})
-			return
-		}
-	}
-
-	peerID := uuid.New().String()
-	displayName := payload.DisplayName
-	if displayName == "" {
-		displayName = "Participant"
-	}
-
-	// Create WebRTC PeerConnection from SFU
-	pc, err := h.sfu.CreatePeerConnection()
-	if err != nil {
-		log.Printf("[WS] PeerConnection creation error: %v", err)
-		client.SendJSON(TypeError, ErrorPayload{Message: "webrtc peer creation failed"})
-		return
-	}
-
-	sfuRoom := h.sfu.GetOrCreateRoom(roomCode)
-	sfuPeer := sfu.NewPeer(peerID, displayName, roomCode, pc, sfuRoom)
-
-	// Set renegotiation callback when SFU subscribes this client to new tracks
-	sfuPeer.OnNegotiationNeeded = func(offer webrtc.SessionDescription) {
-		client.SendJSON(TypeOffer, SDPPayload{SDP: offer})
-	}
-
-	// Trickle ICE candidates generated by Pion to client
-	pc.OnICECandidate(func(candidate *webrtc.ICECandidate) {
-		if candidate == nil {
-			return
-		}
-		client.SendJSON(TypeCandidate, CandidatePayload{Candidate: candidate.ToJSON()})
-	})
-
-	client.PeerID = peerID
-	client.RoomCode = roomCode
-	client.DisplayName = displayName
-	client.SFUPeer = sfuPeer
-
-	sfuRoom.AddPeer(sfuPeer)
-
-	// Register client in hub
-	h.mu.Lock()
-	if _, ok := h.rooms[roomCode]; !ok {
-		h.rooms[roomCode] = make(map[string]*Client)
-	}
-	h.rooms[roomCode][peerID] = client
-
-	// Collect list of existing participants in this room
-	existingParticipants := make([]ParticipantInfo, 0, len(h.rooms[roomCode])-1)
-	for id, otherClient := range h.rooms[roomCode] {
-		if id != peerID {
-			existingParticipants = append(existingParticipants, ParticipantInfo{
-				ID:              otherClient.PeerID,
-				DisplayName:     otherClient.DisplayName,
-				IsAudioMuted:    otherClient.IsAudioMuted,
-				IsVideoMuted:    otherClient.IsVideoMuted,
-				IsScreenSharing: otherClient.IsScreenSharing,
-			})
-		}
-	}
-	h.mu.Unlock()
-
-	// 1. Send room_joined to the new client
-	client.SendJSON(TypeRoomJoined, RoomJoinedPayload{
-		PeerID:       peerID,
-		RoomCode:     roomCode,
-		DisplayName:  displayName,
-		Participants: existingParticipants,
-	})
-
-	// 2. Broadcast participant_joined to all other clients in the room
-	h.broadcastToRoom(roomCode, peerID, TypeParticipantJoined, ParticipantInfo{
-		ID:              peerID,
-		DisplayName:     displayName,
-		IsAudioMuted:    client.IsAudioMuted,
-		IsVideoMuted:    client.IsVideoMuted,
-		IsScreenSharing: client.IsScreenSharing,
-	})
-
-	log.Printf("[WS] Peer %s (%s) joined room %s", peerID, displayName, roomCode)
-}
-
-func (h *Hub) handleOffer(client *Client, payload *SDPPayload) {
-	if client.SFUPeer == nil || client.SFUPeer.PC == nil {
-		return
-	}
-
-	pc := client.SFUPeer.PC
-	if err := pc.SetRemoteDescription(payload.SDP); err != nil {
-		log.Printf("[WS] SetRemoteDescription error for %s: %v", client.PeerID, err)
-		return
-	}
-
-	answer, err := pc.CreateAnswer(nil)
-	if err != nil {
-		log.Printf("[WS] CreateAnswer error for %s: %v", client.PeerID, err)
-		return
-	}
-
-	if err := pc.SetLocalDescription(answer); err != nil {
-		log.Printf("[WS] SetLocalDescription error for %s: %v", client.PeerID, err)
-		return
-	}
-
-	client.SendJSON(TypeAnswer, SDPPayload{SDP: answer})
-}
-
-func (h *Hub) handleAnswer(client *Client, payload *SDPPayload) {
-	if client.SFUPeer == nil || client.SFUPeer.PC == nil {
-		return
-	}
-
-	pc := client.SFUPeer.PC
-	if err := pc.SetRemoteDescription(payload.SDP); err != nil {
-		log.Printf("[WS] SetRemoteDescription (answer) error for %s: %v", client.PeerID, err)
-	}
-}
-
-func (h *Hub) handleCandidate(client *Client, payload *CandidatePayload) {
-	if client.SFUPeer == nil || client.SFUPeer.PC == nil {
-		return
-	}
-
-	if err := client.SFUPeer.PC.AddICECandidate(payload.Candidate); err != nil {
-		log.Printf("[WS] AddICECandidate error for %s: %v", client.PeerID, err)
-	}
-}
-
-func (h *Hub) handleMediaState(client *Client, payload *MediaStatePayload) {
-	client.IsAudioMuted = payload.IsAudioMuted
-	client.IsVideoMuted = payload.IsVideoMuted
-	client.IsScreenSharing = payload.IsScreenSharing
-
-	if client.SFUPeer != nil {
-		client.SFUPeer.IsAudioMuted = payload.IsAudioMuted
-		client.SFUPeer.IsVideoMuted = payload.IsVideoMuted
-		client.SFUPeer.IsScreenSharing = payload.IsScreenSharing
-	}
-
-	payload.PeerID = client.PeerID
-	h.broadcastToRoom(client.RoomCode, "", TypeMediaState, payload)
-}
-
-func (h *Hub) handleChatMessage(client *Client, payload *ChatMessagePayload) {
-	payload.SenderID = client.PeerID
-	payload.SenderName = client.DisplayName
-	payload.RoomCode = client.RoomCode
-	payload.Timestamp = time.Now().UnixMilli()
-	if payload.ID == "" {
-		payload.ID = uuid.New().String()
-	}
-
-	h.broadcastToRoom(client.RoomCode, "", TypeChatMessage, payload)
-}
-
+// Unregister cleans up a disconnected client and promotes a new host if needed.
 func (h *Hub) Unregister(client *Client) {
+	var newHostClient *Client
+	roomCode := client.RoomCode
+	peerID := client.PeerID
+	wasHost := client.IsHost
+	projectID := client.ProjectID
+	if projectID == "" {
+		projectID = client.AuthenticatedPID
+	}
+
 	h.mu.Lock()
-	if client.RoomCode != "" && client.PeerID != "" {
-		if roomClients, ok := h.rooms[client.RoomCode]; ok {
-			delete(roomClients, client.PeerID)
+	if roomCode != "" && peerID != "" {
+		if waiting, ok := h.waitingKnockers[roomCode]; ok {
+			delete(waiting, peerID)
+			if len(waiting) == 0 {
+				delete(h.waitingKnockers, roomCode)
+			}
+		}
+
+		if roomClients, ok := h.rooms[roomCode]; ok {
+			delete(roomClients, peerID)
 			if len(roomClients) == 0 {
-				delete(h.rooms, client.RoomCode)
-				h.sfu.RemoveRoom(client.RoomCode)
+				delete(h.rooms, roomCode)
+				delete(h.whiteboardHistory, roomCode)
+				delete(h.activePolls, roomCode)
+				h.sfu.RemoveRoom(roomCode)
+			} else if wasHost {
+				for _, remaining := range roomClients {
+					remaining.IsHost = true
+					newHostClient = remaining
+					log.Printf("[WS] Promoted peer %s to host in room %s", remaining.PeerID, roomCode)
+					break
+				}
 			}
 		}
 	}
 	h.mu.Unlock()
 
 	if client.SFUPeer != nil {
-		client.SFUPeer.Close()
+		if sfuRoom := client.SFUPeer.Room; sfuRoom != nil {
+			sfuRoom.RemovePeer(peerID)
+		} else {
+			client.SFUPeer.Close()
+		}
 	}
 
-	if client.RoomCode != "" && client.PeerID != "" {
-		h.broadcastToRoom(client.RoomCode, client.PeerID, TypeParticipantLeft, map[string]string{
-			"peer_id": client.PeerID,
+	if roomCode != "" && peerID != "" {
+		h.broadcastToRoom(roomCode, peerID, TypeParticipantLeft, map[string]string{
+			"peer_id": peerID,
 		})
-		log.Printf("[WS] Peer %s left room %s", client.PeerID, client.RoomCode)
+
+		if newHostClient != nil {
+			h.broadcastToRoom(roomCode, "", "host_changed", map[string]string{
+				"host_id": newHostClient.PeerID,
+			})
+			newHostClient.SendJSON("host_promoted", map[string]bool{"is_host": true})
+		}
+
+		log.Printf("[WS] Peer %s left room %s", peerID, roomCode)
+
+		go h.dispatchWebhookForRoom(projectID, "participant.left", map[string]any{
+			"room_code": roomCode,
+			"peer_id":   peerID,
+		})
 	}
 }
 
@@ -336,4 +408,25 @@ func (h *Hub) broadcastToRoom(roomCode, excludePeerID, msgType string, payload a
 	for _, client := range clientsToNotify {
 		client.SendJSON(msgType, payload)
 	}
+}
+
+// CloseRoom forcefully terminates an active meeting room and evicts all peers.
+func (h *Hub) CloseRoom(roomCode string) {
+	h.mu.Lock()
+	clients := h.rooms[roomCode]
+	delete(h.rooms, roomCode)
+	delete(h.whiteboardHistory, roomCode)
+	delete(h.activePolls, roomCode)
+	h.mu.Unlock()
+
+	for _, client := range clients {
+		client.SendJSON(TypeHostAction, HostActionPayload{Action: "meeting_ended"})
+		if client.Conn != nil {
+			_ = client.Conn.Close()
+		}
+	}
+	if h.sfu != nil {
+		h.sfu.RemoveRoom(roomCode)
+	}
+	log.Printf("[Hub] Room %s closed via API, %d participants disconnected", roomCode, len(clients))
 }

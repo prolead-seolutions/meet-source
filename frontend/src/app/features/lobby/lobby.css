@@ -137,6 +137,12 @@ video.hidden {
   border-color: #ef4444;
 }
 
+.control-btn.active-blur {
+  background: #4f46e5;
+  border-color: #6366f1;
+  box-shadow: 0 0 14px rgba(99, 102, 241, 0.5);
+}
+
 /* Join Card */
 .join-card {
   flex: 0.9;
@@ -262,5 +268,30 @@ video.hidden {
   background: linear-gradient(90deg, #10b981 0%, #06b6d4 100%);
   border-radius: 3px;
   transition: width 0.08s ease-out;
+}
+
+/* Gap #8: Media Device Selectors */
+.device-selectors {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.device-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.select-icon {
+  font-size: 20px;
+  color: var(--text-muted);
+}
+
+.device-select {
+  flex: 1;
+  font-size: 0.85rem;
+  padding: 8px 12px;
+  background: rgba(15, 23, 42, 0.6);
 }
 
