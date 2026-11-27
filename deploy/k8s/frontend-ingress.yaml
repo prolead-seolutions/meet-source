@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prolead-meet-frontend
+  namespace: prolead-meet
+  labels:
+    app: prolead-meet-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: prolead-meet-frontend
+  template:
+    metadata:
+      labels:
+        app: prolead-meet-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: prolead-meet-frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prolead-meet-frontend
+  namespace: prolead-meet
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 80
+      name: http
+  selector:
+    app: prolead-meet-frontend
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: prolead-meet-ingress
+  namespace: prolead-meet
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/websocket-services: "prolead-meet-backend"
+spec:
+  tls:
+    - hosts:
+        - meet.prolead.io
+      secretName: prolead-meet-tls
+  rules:
+    - host: meet.prolead.io
+      http:
+        paths:
+          - path: /api/
+            pathType: Prefix
+            backend:
+              service:
+                name: prolead-meet-backend
+                port:
+                  number: 8085
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: prolead-meet-backend
+                port:
+                  number: 8085
+          - path: /recordings/
+            pathType: Prefix
+            backend:
+              service:
+                name: prolead-meet-backend
+                port:
+                  number: 8085
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: prolead-meet-frontend
+                port:
+                  number: 80

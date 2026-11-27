@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prolead-meet-backend
+  namespace: prolead-meet
+  labels:
+    app: prolead-meet-backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: prolead-meet-backend
+  template:
+    metadata:
+      labels:
+        app: prolead-meet-backend
+    spec:
+      containers:
+        - name: backend
+          image: prolead-meet-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8085
+              name: http
+          envFrom:
+            - configMapRef:
+                name: prolead-meet-config
+            - secretRef:
+                name: prolead-meet-secret
+          volumeMounts:
+            - name: recordings-storage
+              mountPath: /data/recordings
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8085
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8085
+            initialDelaySeconds: 10
+            periodSeconds: 15
+      volumes:
+        - name: recordings-storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prolead-meet-backend
+  namespace: prolead-meet
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8085
+      targetPort: 8085
+      name: http
+  selector:
+    app: prolead-meet-backend

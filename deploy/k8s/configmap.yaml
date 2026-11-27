@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prolead-meet-config
+  namespace: prolead-meet
+data:
+  PORT: "8085"
+  PROLEAD_ENV: "production"
+  TURN_HOST: "turn.prolead.io"
+  PUBLIC_URL: "https://meet.prolead.io"
+  RECORDING_STORAGE_DIR: "/data/recordings"
+  DATABASE_HOST: "postgres.prolead-meet.svc.cluster.local"
+  DATABASE_PORT: "5432"
+  DATABASE_NAME: "prolead_meet"
+  DATABASE_USER: "prolead_user"
+  DATABASE_SSL_MODE: "require"

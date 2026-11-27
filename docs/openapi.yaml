@@ -1,0 +1,152 @@
+openapi: 3.0.3
+info:
+  title: ProLead Meet API
+  description: Enterprise WebRTC Programmable Video Engine, SFU, and Multi-Tenant Dev Portal.
+  version: 1.1.0
+servers:
+  - url: http://localhost:8085/api/v1
+    description: Local Development Server
+  - url: https://meet.prolead.io/api/v1
+    description: Production Cluster
+paths:
+  /auth/register:
+    post:
+      summary: Register developer account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        '201':
+          description: User created
+  /auth/login:
+    post:
+      summary: Authenticate developer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        '200':
+          description: Authenticated session
+  /projects:
+    post:
+      summary: Create new tenant project
+      security:
+        - ApiKeyAuth: []
+        - ProLeadKeyAuth: []
+      responses:
+        '201':
+          description: Project created
+    get:
+      summary: List tenant projects
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: List of projects
+  /rooms:
+    post:
+      summary: Provision video meeting room
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                custom_code: { type: string }
+      responses:
+        '201':
+          description: Room created
+  /rooms/{code}:
+    get:
+      summary: Retrieve room details
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Room details
+  /rooms/{code}/breakouts:
+    post:
+      summary: Spawn breakout sub-rooms
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                count: { type: integer, default: 2 }
+      responses:
+        '200':
+          description: Breakout rooms provisioned
+  /rooms/{code}/recordings:
+    post:
+      summary: Upload composite video recording
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Recording uploaded and recording.ready webhook dispatched
+  /ice-servers:
+    get:
+      summary: Get ephemeral dynamic STUN/TURN credentials
+      responses:
+        '200':
+          description: ICE server configuration
+  /meetings/summary:
+    post:
+      summary: Generate AI transcript summary and action items
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: AI summary generated
+  /webhooks/dlq:
+    get:
+      summary: Inspect failed webhook deliveries
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Dead letter queue events
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    ProLeadKeyAuth:
+      type: apiKey
+      in: header
+      name: X-ProLead-Key
