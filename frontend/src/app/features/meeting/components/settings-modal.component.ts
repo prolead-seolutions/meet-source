@@ -6,7 +6,8 @@ import { FormsModule } from '@angular/forms';
   selector: 'app-settings-modal',
   standalone: true,
   imports: [CommonModule, FormsModule],
-  templateUrl: './settings-modal.component.html'
+  templateUrl: './settings-modal.component.html',
+  styleUrl: './settings-modal.component.css'
 })
 export class SettingsModalComponent {
   readonly visible = input<boolean>(false);

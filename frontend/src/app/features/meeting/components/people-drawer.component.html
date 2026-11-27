@@ -1,48 +1,59 @@
 <div class="drawer-content">
   <div class="drawer-header">
-    <h3>People ({{ totalCount() }})</h3>
-    <button class="close-btn" (click)="closed.emit()">
+    <div class="header-title-group">
+      <span class="material-symbols-outlined header-icon">group</span>
+      <h3>Participants ({{ totalCount() }})</h3>
+    </div>
+    <button class="close-btn" (click)="closed.emit()" title="Close people">
       <span class="material-symbols-outlined">close</span>
     </button>
   </div>
 
-  <div class="invite-banner">
-    <button class="btn btn-secondary btn-large" (click)="shareInvite.emit()">
+  <div class="invite-banner-card">
+    <button type="button" class="btn-invite-link" (click)="shareInvite.emit()">
       <span class="material-symbols-outlined">person_add</span>
-      Share invite link
+      <span>Share Invite Link</span>
     </button>
   </div>
 
-  <div class="attendees-list">
-    <div class="attendee-item">
-      <div class="attendee-avatar">{{ displayName()[0] }}</div>
-      <div class="attendee-name">
-        <span>{{ displayName() }} (You)</span>
-        <span class="host-tag" *ngIf="isHost()">Host</span>
+  <div class="attendees-scroll-list">
+    <!-- Local Participant (You) -->
+    <div class="attendee-card">
+      <div class="attendee-avatar">{{ displayName()[0] | uppercase }}</div>
+      <div class="attendee-info">
+        <div class="attendee-name-row">
+          <span class="attendee-name">{{ displayName() }} (You)</span>
+          <span class="host-pill" *ngIf="isHost()">Host</span>
+        </div>
       </div>
-      <div class="attendee-icons">
-        <span class="material-symbols-outlined" [class.muted]="isLocalAudioMuted()">
+      <div class="attendee-actions-group">
+        <span class="material-symbols-outlined mic-icon-indicator" [class.muted]="isLocalAudioMuted()" [title]="isLocalAudioMuted() ? 'Muted' : 'Speaking'">
           {{ isLocalAudioMuted() ? 'mic_off' : 'mic' }}
         </span>
       </div>
     </div>
 
-    <div class="attendee-item" *ngFor="let p of participants()">
-      <div class="attendee-avatar">{{ p.displayName[0] }}</div>
-      <div class="attendee-name">
-        <span>{{ p.displayName }}</span>
-        <span class="screen-share-tag" *ngIf="p.isScreenSharing">Sharing</span>
-        <span class="hand-raised-tag" *ngIf="p.isHandRaised">✋ Raised</span>
+    <!-- Remote Participants -->
+    <div class="attendee-card" *ngFor="let p of participants()">
+      <div class="attendee-avatar">{{ p.displayName[0] | uppercase }}</div>
+      <div class="attendee-info">
+        <div class="attendee-name-row">
+          <span class="attendee-name">{{ p.displayName }}</span>
+        </div>
+        <div class="attendee-status-tags" *ngIf="p.isScreenSharing || p.isHandRaised">
+          <span class="tag tag-sharing" *ngIf="p.isScreenSharing">Sharing</span>
+          <span class="tag tag-hand" *ngIf="p.isHandRaised">✋ Hand Raised</span>
+        </div>
       </div>
-      <div class="attendee-icons">
-        <span class="material-symbols-outlined" [class.muted]="p.isAudioMuted">
+      <div class="attendee-actions-group">
+        <span class="material-symbols-outlined mic-icon-indicator" [class.muted]="p.isAudioMuted" [title]="p.isAudioMuted ? 'Muted' : 'Active'">
           {{ p.isAudioMuted ? 'mic_off' : 'mic' }}
         </span>
         <ng-container *ngIf="isHost()">
-          <button class="host-action-btn" title="Mute participant" (click)="mutePeer.emit(p.id)">
+          <button type="button" class="host-action-btn" title="Mute participant" (click)="mutePeer.emit(p.id)">
             <span class="material-symbols-outlined">mic_off</span>
           </button>
-          <button class="host-action-btn danger" title="Remove participant" (click)="kickPeer.emit({ id: p.id, name: p.displayName })">
+          <button type="button" class="host-action-btn danger" title="Remove participant" (click)="kickPeer.emit({ id: p.id, name: p.displayName })">
             <span class="material-symbols-outlined">person_remove</span>
           </button>
         </ng-container>
@@ -50,14 +61,15 @@
     </div>
   </div>
 
-  <div class="host-danger-zone" *ngIf="isHost()">
-    <button class="btn btn-ghost mute-all-btn" (click)="muteAll.emit()">
+  <!-- Host Controls Footer -->
+  <div class="host-controls-footer" *ngIf="isHost()">
+    <button type="button" class="btn-mute-all" (click)="muteAll.emit()">
       <span class="material-symbols-outlined">mic_off</span>
-      Mute All
+      <span>Mute All</span>
     </button>
-    <button class="btn btn-danger end-all-btn" (click)="endAll.emit()">
+    <button type="button" class="btn-end-all" (click)="endAll.emit()">
       <span class="material-symbols-outlined">call_end</span>
-      End for All
+      <span>End for All</span>
     </button>
   </div>
 </div>

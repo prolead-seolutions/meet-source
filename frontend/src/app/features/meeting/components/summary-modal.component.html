@@ -1,9 +1,11 @@
 <div class="modal-backdrop" *ngIf="visible()" (click)="closed.emit()">
   <div class="modal-card" (click)="$event.stopPropagation()">
     <div class="modal-header">
-      <span class="material-symbols-outlined modal-icon">auto_awesome</span>
-      <h3>AI Meeting Summary</h3>
-      <button class="close-btn" (click)="closed.emit()">
+      <div class="modal-title-group">
+        <span class="material-symbols-outlined modal-icon">auto_awesome</span>
+        <h3>AI Meeting Summary</h3>
+      </div>
+      <button class="close-btn" (click)="closed.emit()" title="Close summary">
         <span class="material-symbols-outlined">close</span>
       </button>
     </div>
@@ -11,19 +13,20 @@
     <div class="modal-body">
       <div class="loading-pulse" *ngIf="loading()">
         <span class="material-symbols-outlined spin">progress_activity</span>
-        <p>Generating summary...</p>
+        <p>Analyzing conversation and generating summary...</p>
       </div>
 
       <div *ngIf="!loading() && summaryData() as sd">
-        <p class="summary-text">{{ sd.summary }}</p>
-        <div class="summary-actions">
-          <button class="btn btn-ghost btn-sm" (click)="closed.emit()">
-            <span class="material-symbols-outlined">close</span>
+        <div class="summary-content-box">
+          <p class="summary-text">{{ sd.summary }}</p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-dismiss" (click)="closed.emit()">
             Dismiss
           </button>
-          <button class="btn btn-primary btn-sm" (click)="closed.emit()">
+          <button type="button" class="btn-save" (click)="closed.emit()">
             <span class="material-symbols-outlined">download</span>
-            Save to notes
+            <span>Save to Notes</span>
           </button>
         </div>
       </div>

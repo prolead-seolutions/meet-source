@@ -5,7 +5,8 @@ import { CommonModule } from '@angular/common';
   selector: 'app-summary-modal',
   standalone: true,
   imports: [CommonModule],
-  templateUrl: './summary-modal.component.html'
+  templateUrl: './summary-modal.component.html',
+  styleUrl: './summary-modal.component.css'
 })
 export class SummaryModalComponent {
   readonly visible = input<boolean>(false);

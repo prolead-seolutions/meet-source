@@ -6,7 +6,8 @@ import { Participant } from '../../../core/services/webrtc.service';
   selector: 'app-people-drawer',
   standalone: true,
   imports: [CommonModule],
-  templateUrl: './people-drawer.component.html'
+  templateUrl: './people-drawer.component.html',
+  styleUrl: './people-drawer.component.css'
 })
 export class PeopleDrawerComponent {
   readonly totalCount = input<number>(1);

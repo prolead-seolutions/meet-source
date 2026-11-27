@@ -7,7 +7,8 @@ import { ChatMessage } from '../../../core/services/webrtc.service';
   selector: 'app-chat-drawer',
   standalone: true,
   imports: [CommonModule, FormsModule],
-  templateUrl: './chat-drawer.component.html'
+  templateUrl: './chat-drawer.component.html',
+  styleUrl: './chat-drawer.component.css'
 })
 export class ChatDrawerComponent {
   readonly messages = input<ChatMessage[]>([]);

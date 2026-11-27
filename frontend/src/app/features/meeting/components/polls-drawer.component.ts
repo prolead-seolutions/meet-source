@@ -7,7 +7,8 @@ import { Poll } from '../../../core/services/webrtc.service';
   selector: 'app-polls-drawer',
   standalone: true,
   imports: [CommonModule, FormsModule],
-  templateUrl: './polls-drawer.component.html'
+  templateUrl: './polls-drawer.component.html',
+  styleUrl: './polls-drawer.component.css'
 })
 export class PollsDrawerComponent {
   readonly activePoll = input<Poll | null>(null);

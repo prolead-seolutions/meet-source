@@ -1,44 +1,124 @@
 <div class="drawer-content">
   <div class="drawer-header">
-    <h3>Live Poll</h3>
-    <button class="close-btn" (click)="closed.emit()">
+    <div class="header-title-group">
+      <span class="material-symbols-outlined header-icon">poll</span>
+      <h3>Live Meeting Polls</h3>
+    </div>
+    <button class="close-btn" (click)="closed.emit()" title="Close polls">
       <span class="material-symbols-outlined">close</span>
     </button>
   </div>
 
-  <div class="active-poll-card" *ngIf="activePoll() as poll">
-    <h4 class="poll-question">{{ poll.question }}</h4>
-    <div class="poll-options">
-      <button
-        class="poll-option-btn"
-        *ngFor="let opt of poll.options"
-        [class.voted]="poll.hasVoted && poll.userVotedOptionId === opt.id"
-        (click)="voted.emit({ pollId: poll.id, optionId: opt.id })">
-        <span class="poll-option-label">{{ opt.text }}</span>
-        <div class="poll-bar" *ngIf="totalVotes(poll) > 0">
-          <div class="poll-fill" [style.width.%]="(opt.votes / totalVotes(poll)) * 100"></div>
-          <span class="poll-pct">{{ ((opt.votes / totalVotes(poll)) * 100) | number:'1.0-0' }}%</span>
+  <div class="drawer-scroll-body">
+    <!-- Active Poll Display -->
+    @if (activePoll(); as poll) {
+      <div class="active-poll-card">
+        <div class="poll-card-top">
+          <span class="poll-active-badge">
+            <span class="dot-pulse"></span> Active Poll
+          </span>
+          <span class="poll-votes-count">{{ totalVotes(poll) }} {{ totalVotes(poll) === 1 ? 'vote' : 'votes' }}</span>
         </div>
-      </button>
-    </div>
-  </div>
 
-  <div class="create-poll-form" *ngIf="isHost()">
-    <h4>Create a Poll</h4>
-    <input type="text" placeholder="Your question..." [(ngModel)]="pollQuestion" class="form-input mb-8" maxlength="200" />
-    <div *ngFor="let opt of pollOptions; let i = index" class="poll-option-row">
-      <input type="text" [placeholder]="'Option ' + (i+1)" [(ngModel)]="pollOptions[i]" class="form-input" maxlength="100" />
-      <button class="icon-btn danger" (click)="removeOption(i)" *ngIf="pollOptions.length > 2">
-        <span class="material-symbols-outlined">remove_circle</span>
-      </button>
-    </div>
-    <button class="btn btn-ghost btn-sm mt-4" (click)="addOption()" *ngIf="pollOptions.length < 6">
-      <span class="material-symbols-outlined">add_circle</span>
-      Add option
-    </button>
-    <button class="btn btn-primary btn-large mt-12" (click)="submitPoll()">
-      <span class="material-symbols-outlined">poll</span>
-      Launch Poll
-    </button>
+        <h4 class="poll-question">{{ poll.question }}</h4>
+
+        <div class="poll-options">
+          <button
+            type="button"
+            class="poll-option-btn"
+            *ngFor="let opt of poll.options"
+            [class.voted]="poll.hasVoted && poll.userVotedOptionId === opt.id"
+            (click)="voted.emit({ pollId: poll.id, optionId: opt.id })">
+            
+            @if (totalVotes(poll) > 0) {
+              <div class="poll-fill-bar" [style.width.%]="(opt.votes / totalVotes(poll)) * 100"></div>
+            }
+
+            <div class="poll-opt-content">
+              <span class="opt-radio-circle"></span>
+              <span class="poll-option-label">{{ opt.text }}</span>
+            </div>
+
+            <div class="poll-opt-stats" *ngIf="totalVotes(poll) > 0">
+              @if (poll.hasVoted && poll.userVotedOptionId === opt.id) {
+                <span class="your-vote-tag">Your Vote</span>
+              }
+              <span class="poll-pct">{{ ((opt.votes / totalVotes(poll)) * 100) | number:'1.0-0' }}%</span>
+            </div>
+          </button>
+        </div>
+      </div>
+    }
+
+    <!-- Create Poll Form (Available to Host) -->
+    @if (isHost()) {
+      <div class="create-poll-form">
+        <div class="form-title-group">
+          <span class="material-symbols-outlined">add_chart</span>
+          <h4>Create a New Poll</h4>
+        </div>
+
+        <label class="form-label">Question</label>
+        <input
+          type="text"
+          placeholder="Ask a question..."
+          [(ngModel)]="pollQuestion"
+          class="form-input"
+          maxlength="200"
+        />
+
+        <label class="form-label">Poll Options</label>
+        <div class="options-list-container">
+          <div *ngFor="let opt of pollOptions; let i = index" class="poll-option-row">
+            <input
+              type="text"
+              [placeholder]="'Option ' + (i + 1)"
+              [(ngModel)]="pollOptions[i]"
+              class="form-input"
+              maxlength="100"
+            />
+            <button
+              type="button"
+              class="icon-btn-remove"
+              (click)="removeOption(i)"
+              *ngIf="pollOptions.length > 2"
+              title="Remove option"
+            >
+              <span class="material-symbols-outlined">remove_circle</span>
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="btn-add-option"
+          (click)="addOption()"
+          *ngIf="pollOptions.length < 6"
+        >
+          <span class="material-symbols-outlined">add</span>
+          <span>Add Option</span>
+        </button>
+
+        <button
+          type="button"
+          class="btn-launch-poll"
+          (click)="submitPoll()"
+        >
+          <span class="material-symbols-outlined">rocket_launch</span>
+          <span>Launch Poll</span>
+        </button>
+      </div>
+    }
+
+    <!-- Empty State when no active poll and not host -->
+    @if (!activePoll() && !isHost()) {
+      <div class="polls-empty-state">
+        <div class="empty-icon-wrap">
+          <span class="material-symbols-outlined">how_to_vote</span>
+        </div>
+        <h4>No active polls right now</h4>
+        <p>When the host launches a live poll, it will appear here instantly for voting.</p>
+      </div>
+    }
   </div>
 </div>
