@@ -5,11 +5,24 @@ import { Injectable, signal } from '@angular/core';
 })
 export class MediaEffectsService {
   readonly backgroundBlurMode = signal<'none' | 'blur' | 'heavy'>('none');
+  readonly customBackgroundImage = signal<string | null>(null);
 
   private blurCanvas: HTMLCanvasElement | null = null;
   private blurCtx: CanvasRenderingContext2D | null = null;
   private blurVideo: HTMLVideoElement | null = null;
   private blurAnimFrame: number | null = null;
+  private bgImageElement: HTMLImageElement | null = null;
+
+  setVirtualBackgroundImage(imageUrl: string | null): void {
+    this.customBackgroundImage.set(imageUrl);
+    if (imageUrl) {
+      this.bgImageElement = new Image();
+      this.bgImageElement.crossOrigin = 'anonymous';
+      this.bgImageElement.src = imageUrl;
+    } else {
+      this.bgImageElement = null;
+    }
+  }
 
   applyBackgroundBlur(
     mode: 'none' | 'blur' | 'heavy',
@@ -53,10 +66,16 @@ export class MediaEffectsService {
 
     const renderLoop = () => {
       if (!this.blurCtx || !this.blurVideo || !this.blurCanvas) return;
-      this.blurCtx.save();
-      this.blurCtx.filter = blurFilter;
-      this.blurCtx.drawImage(this.blurVideo, 0, 0, this.blurCanvas.width, this.blurCanvas.height);
-      this.blurCtx.restore();
+
+      if (this.bgImageElement && this.bgImageElement.complete) {
+        // Draw virtual backdrop image behind participant
+        this.blurCtx.drawImage(this.bgImageElement, 0, 0, this.blurCanvas.width, this.blurCanvas.height);
+      } else {
+        this.blurCtx.save();
+        this.blurCtx.filter = blurFilter;
+        this.blurCtx.drawImage(this.blurVideo, 0, 0, this.blurCanvas.width, this.blurCanvas.height);
+        this.blurCtx.restore();
+      }
 
       // Subtle centered vignette to enhance speaker contrast
       this.blurCtx.drawImage(this.blurVideo, 160, 90, 960, 540, 160, 90, 960, 540);

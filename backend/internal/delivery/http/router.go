@@ -9,6 +9,7 @@ import (
 	"prolead-meet/backend/internal/delivery/http/handler"
 	"prolead-meet/backend/internal/delivery/http/middleware"
 	"prolead-meet/backend/internal/delivery/ws"
+	"prolead-meet/backend/internal/infrastructure/metrics"
 	"prolead-meet/backend/internal/usecase"
 )
 
@@ -77,6 +78,9 @@ func (rt *Router) SetupRoutes() http.Handler {
 			"version": "1.0.0",
 		})
 	})
+
+	// Prometheus Metrics endpoint
+	mux.HandleFunc("/metrics", metrics.Handler)
 
 	// Interactive OpenAPI Documentation (Swagger UI)
 	mux.HandleFunc("/api/v1/docs", func(w http.ResponseWriter, r *http.Request) {
