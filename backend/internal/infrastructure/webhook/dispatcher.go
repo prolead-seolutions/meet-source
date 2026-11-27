@@ -13,7 +13,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -112,6 +114,18 @@ func NewDispatcher(secret string, bufferSize int) Dispatcher {
 func (d *asyncDispatcher) Dispatch(webhookURL string, eventType string, data any) {
 	if webhookURL == "" {
 		return
+	}
+
+	// URL-based event filtering query param e.g. "?events=recording.ready,room.closed"
+	if strings.Contains(webhookURL, "events=") {
+		parsed, err := url.Parse(webhookURL)
+		if err == nil {
+			allowed := parsed.Query().Get("events")
+			if allowed != "" && !strings.Contains(allowed, eventType) && !strings.Contains(allowed, "*") {
+				// Suppressed by subscriber's event filter
+				return
+			}
+		}
 	}
 
 	// Fix #3: use crypto/rand for unpredictable event IDs

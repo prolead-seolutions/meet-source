@@ -6,12 +6,59 @@ import { Injectable, signal } from '@angular/core';
 export class MediaEffectsService {
   readonly backgroundBlurMode = signal<'none' | 'blur' | 'heavy'>('none');
   readonly customBackgroundImage = signal<string | null>(null);
+  readonly noiseGateActive = signal<boolean>(false);
 
   private blurCanvas: HTMLCanvasElement | null = null;
   private blurCtx: CanvasRenderingContext2D | null = null;
   private blurVideo: HTMLVideoElement | null = null;
   private blurAnimFrame: number | null = null;
   private bgImageElement: HTMLImageElement | null = null;
+  private audioCtx: AudioContext | null = null;
+
+  applyStudioVoiceClarity(
+    stream: MediaStream,
+    enabled: boolean
+  ): MediaStream {
+    this.noiseGateActive.set(enabled);
+    if (!enabled || typeof window === 'undefined') {
+      return stream;
+    }
+
+    try {
+      const audioTrack = stream.getAudioTracks()[0];
+      if (!audioTrack) return stream;
+
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      if (!this.audioCtx) {
+        this.audioCtx = new AudioContextClass();
+      }
+
+      const source = this.audioCtx.createMediaStreamSource(stream);
+
+      // Low-cut high-pass filter: cuts rumble and low frequency vibration below 80Hz
+      const highPass = this.audioCtx.createBiquadFilter();
+      highPass.type = 'highpass';
+      highPass.frequency.value = 80;
+
+      // Dynamics Compressor: acts as automatic gain leveler & speech compressor
+      const compressor = this.audioCtx.createDynamicsCompressor();
+      compressor.threshold.setValueAtTime(-24, this.audioCtx.currentTime);
+      compressor.knee.setValueAtTime(30, this.audioCtx.currentTime);
+      compressor.ratio.setValueAtTime(12, this.audioCtx.currentTime);
+      compressor.attack.setValueAtTime(0.003, this.audioCtx.currentTime);
+      compressor.release.setValueAtTime(0.25, this.audioCtx.currentTime);
+
+      const destination = this.audioCtx.createMediaStreamDestination();
+      source.connect(highPass);
+      highPass.connect(compressor);
+      compressor.connect(destination);
+
+      const enhancedAudio = destination.stream.getAudioTracks()[0];
+      return new MediaStream([enhancedAudio, ...stream.getVideoTracks()]);
+    } catch {
+      return stream;
+    }
+  }
 
   setVirtualBackgroundImage(imageUrl: string | null): void {
     this.customBackgroundImage.set(imageUrl);
