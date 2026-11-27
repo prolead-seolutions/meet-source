@@ -118,6 +118,30 @@ paths:
       responses:
         '200':
           description: Recording uploaded and recording.ready webhook dispatched
+  /rooms/{code}/telemetry:
+    post:
+      summary: Ingest client WebRTC stats and calculate ITU-T MOS score
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                peer_id: { type: string }
+                rtt_ms: { type: number }
+                jitter_ms: { type: number }
+                packet_loss_pct: { type: number }
+                fps: { type: integer }
+                bitrate_kbps: { type: integer }
+      responses:
+        '200':
+          description: Telemetry logged and MOS calculated
   /ice-servers:
     get:
       summary: Get ephemeral dynamic STUN/TURN credentials

@@ -153,4 +153,26 @@ func TestHubJoinNormalizationCapacityAndListenerRole(t *testing.T) {
 	if metrics.EndedAt == nil {
 		t.Error("expected EndedAt to be non-nil after CloseRoom")
 	}
+
+	// 7. RecordTelemetry and MOS scoring calculation
+	mos, rating, err := hub.RecordTelemetry("pro-abc-123", ClientTelemetry{
+		PeerID:        "peer-1",
+		RTTMs:         45,
+		JitterMs:      8,
+		PacketLossPct: 0.1,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error on RecordTelemetry: %v", err)
+	}
+	if mos < 4.0 || rating != "excellent" {
+		t.Errorf("expected excellent MOS score >= 4.0, got %.2f (%s)", mos, rating)
+	}
+
+	metricsWithMOS, err := hub.GetRoomMetrics("pro-abc-123")
+	if err != nil {
+		t.Fatalf("failed to get room metrics: %v", err)
+	}
+	if metricsWithMOS.MOSScore < 4.0 {
+		t.Errorf("expected room metrics MOS >= 4.0, got %.2f", metricsWithMOS.MOSScore)
+	}
 }

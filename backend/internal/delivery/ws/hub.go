@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 
 	"prolead-meet/backend/internal/delivery/http/middleware"
 	"prolead-meet/backend/internal/domain/repository"
+	"prolead-meet/backend/internal/infrastructure/metrics"
 	"prolead-meet/backend/internal/infrastructure/sfu"
 	"prolead-meet/backend/internal/infrastructure/webhook"
 	"prolead-meet/backend/internal/usecase"
@@ -31,7 +33,18 @@ type RoomMetrics struct {
 	DurationFormatted      string                  `json:"duration_formatted"`
 	ActiveParticipantCount int                     `json:"active_participant_count"`
 	TotalParticipantsSeen  int                     `json:"total_participants_seen"`
+	MOSScore               float64                 `json:"mos_score,omitempty"`
+	QualityRating          string                  `json:"quality_rating,omitempty"`
 	Participants           []ParticipantTimeRecord `json:"participants"`
+}
+
+type ClientTelemetry struct {
+	PeerID        string  `json:"peer_id"`
+	RTTMs         float64 `json:"rtt_ms"`
+	JitterMs      float64 `json:"jitter_ms"`
+	PacketLossPct float64 `json:"packet_loss_pct"`
+	FPS           int     `json:"fps,omitempty"`
+	BitrateKbps   int     `json:"bitrate_kbps,omitempty"`
 }
 
 type ParticipantTimeRecord struct {
@@ -93,6 +106,9 @@ type Hub struct {
 	// Call session duration and metrics: roomCode -> *RoomCallSession
 	roomSessions map[string]*RoomCallSession
 
+	// Client WebRTC telemetry reports: roomCode -> []ClientTelemetry
+	telemetry map[string][]ClientTelemetry
+
 	mu sync.RWMutex
 }
 
@@ -127,6 +143,7 @@ func NewHub(
 		whiteboardHistory: make(map[string][]WhiteboardPayload),
 		activePolls:       make(map[string]*PollPayload),
 		roomSessions:      make(map[string]*RoomCallSession),
+		telemetry:         make(map[string][]ClientTelemetry),
 	}
 }
 
@@ -604,6 +621,20 @@ func (h *Hub) GetRoomMetrics(roomCode string) (*RoomMetrics, error) {
 	}
 
 	started := session.StartedAt
+
+	var mosScore float64 = 4.5
+	var qualityRating string = "excellent"
+	if telList, ok := h.telemetry[roomCode]; ok && len(telList) > 0 {
+		var sumRTT, sumJitter, sumLoss float64
+		for _, t := range telList {
+			sumRTT += t.RTTMs
+			sumJitter += t.JitterMs
+			sumLoss += t.PacketLossPct
+		}
+		count := float64(len(telList))
+		mosScore, qualityRating = CalculateMOS(sumRTT/count, sumJitter/count, sumLoss/count)
+	}
+
 	return &RoomMetrics{
 		RoomCode:               roomCode,
 		IsActive:               isActive,
@@ -613,6 +644,77 @@ func (h *Hub) GetRoomMetrics(roomCode string) (*RoomMetrics, error) {
 		DurationFormatted:      formatDuration(durationSec),
 		ActiveParticipantCount: len(activeClients),
 		TotalParticipantsSeen:  len(session.Participants),
+		MOSScore:               mosScore,
+		QualityRating:          qualityRating,
 		Participants:           participants,
 	}, nil
+}
+
+// CalculateMOS estimates the ITU-T G.107 Mean Opinion Score (1.0 to 4.5+).
+func CalculateMOS(rttMs, jitterMs, packetLossPct float64) (float64, string) {
+	d := (rttMs / 2.0) + jitterMs
+	if d < 0 {
+		d = 0
+	}
+	var id float64
+	if d > 177.3 {
+		id = 0.024*d + 0.11*(d-177.3)
+	} else {
+		id = 0.024 * d
+	}
+
+	loss := packetLossPct
+	if loss < 0 {
+		loss = 0
+	}
+	if loss > 100 {
+		loss = 100
+	}
+	ie := 95.0 * (loss / (loss + 10.0))
+
+	r := 93.2 - id - ie
+	if r < 0 {
+		r = 0
+	} else if r > 100 {
+		r = 100
+	}
+
+	mos := 1.0 + 0.035*r + r*(r-60.0)*(100.0-r)*0.000007
+	if mos < 1.0 {
+		mos = 1.0
+	} else if mos > 4.5 {
+		mos = 4.5
+	}
+	mos = math.Round(mos*100) / 100
+
+	rating := "poor"
+	if mos >= 4.1 {
+		rating = "excellent"
+	} else if mos >= 3.6 {
+		rating = "good"
+	} else if mos >= 2.8 {
+		rating = "fair"
+	}
+	return mos, rating
+}
+
+// RecordTelemetry logs client WebRTC stats, updates room MOS, and emits Prometheus metrics.
+func (h *Hub) RecordTelemetry(roomCode string, t ClientTelemetry) (float64, string, error) {
+	roomCode = strings.ToLower(strings.TrimSpace(roomCode))
+	if roomCode == "" {
+		return 0, "", errors.New("room_code is required")
+	}
+
+	mos, rating := CalculateMOS(t.RTTMs, t.JitterMs, t.PacketLossPct)
+
+	h.mu.Lock()
+	records := h.telemetry[roomCode]
+	if len(records) > 50 {
+		records = records[1:]
+	}
+	h.telemetry[roomCode] = append(records, t)
+	h.mu.Unlock()
+
+	metrics.RecordMOS(mos)
+	return mos, rating, nil
 }

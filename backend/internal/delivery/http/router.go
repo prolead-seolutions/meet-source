@@ -39,6 +39,7 @@ func NewRouter(
 	// Gap #8: wire roomHandler closure hook to ws.Hub so live calls are terminated
 	roomHandler.OnRoomClosed = hub.CloseRoom
 	roomHandler.OnGetMetrics = hub.GetRoomMetrics
+	roomHandler.OnRecordTelemetry = hub.RecordTelemetry
 
 	var authHandler *handler.AuthHandler
 	var authUsecase usecase.AuthUsecase
@@ -223,6 +224,12 @@ func (rt *Router) SetupRoutes() http.Handler {
 			// /api/v1/rooms/{code}/metrics — Call duration & participant time tracking
 			if len(parts) >= 5 && parts[4] == "metrics" {
 				rt.authMiddleware.RequireAPIKey(rt.roomHandler.GetMetrics).ServeHTTP(w, r)
+				return
+			}
+
+			// /api/v1/rooms/{code}/telemetry — Client WebRTC stats & MOS scoring
+			if len(parts) >= 5 && parts[4] == "telemetry" {
+				rt.roomHandler.RecordTelemetry(w, r)
 				return
 			}
 

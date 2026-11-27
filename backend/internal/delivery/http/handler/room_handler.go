@@ -21,6 +21,7 @@ type RoomHandler struct {
 	webhookDispatcher webhook.Dispatcher
 	OnRoomClosed      func(code string) // Gap #8: notify hub and SFU to disconnect live peers
 	OnGetMetrics      func(code string) (*ws.RoomMetrics, error)
+	OnRecordTelemetry func(code string, t ws.ClientTelemetry) (float64, string, error)
 }
 
 func NewRoomHandler(roomUsecase usecase.RoomUsecase) *RoomHandler {
@@ -298,5 +299,45 @@ func (h *RoomHandler) UploadRecording(w http.ResponseWriter, r *http.Request) {
 		"room_code":     code,
 		"recording_url": recordingURL,
 		"size_bytes":    len(fileBytes),
+	})
+}
+
+// RecordTelemetry handles POST /api/v1/rooms/{code}/telemetry
+func (h *RoomHandler) RecordTelemetry(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) < 4 {
+		http.Error(w, `{"error":"room code required"}`, http.StatusBadRequest)
+		return
+	}
+	code := parts[3]
+
+	var req ws.ClientTelemetry
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid telemetry payload"}`, http.StatusBadRequest)
+		return
+	}
+
+	if h.OnRecordTelemetry == nil {
+		http.Error(w, `{"error":"telemetry engine not available"}`, http.StatusInternalServerError)
+		return
+	}
+
+	mos, rating, err := h.OnRecordTelemetry(code, req)
+	if err != nil {
+		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":         "recorded",
+		"room_code":      code,
+		"mos_score":      mos,
+		"quality_rating": rating,
 	})
 }
