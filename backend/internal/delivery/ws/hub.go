@@ -18,6 +18,7 @@ import (
 
 	"prolead-meet/backend/internal/delivery/http/middleware"
 	"prolead-meet/backend/internal/domain/repository"
+	"prolead-meet/backend/internal/infrastructure/logger"
 	"prolead-meet/backend/internal/infrastructure/metrics"
 	"prolead-meet/backend/internal/infrastructure/sfu"
 	"prolead-meet/backend/internal/infrastructure/webhook"
@@ -473,6 +474,11 @@ func (h *Hub) Unregister(client *Client) {
 		}
 
 		log.Printf("[WS] Peer %s left room %s", peerID, roomCode)
+		logger.Default().Info(fmt.Sprintf("Participant %s left room %s", peerID, roomCode), map[string]interface{}{
+			"room_code":  roomCode,
+			"peer_id":    peerID,
+			"project_id": projectID,
+		})
 
 		go h.dispatchWebhookForRoom(projectID, "participant.left", map[string]any{
 			"room_code": roomCode,
@@ -563,6 +569,11 @@ func (h *Hub) CloseRoom(roomCode string) {
 		h.sfu.RemoveRoom(roomCode)
 	}
 	log.Printf("[Hub] Room %s closed via API, %d participants disconnected", roomCode, len(clients))
+	logger.Default().Info(fmt.Sprintf("Room %s closed via API (%d participants disconnected)", roomCode, len(clients)), map[string]interface{}{
+		"room_code":      roomCode,
+		"client_count":   len(clients),
+		"project_id":     closedProjectID,
+	})
 
 	if closedProjectID != "" && finalMetrics != nil {
 		go h.dispatchWebhookForRoom(closedProjectID, "room.closed", finalMetrics)

@@ -3,6 +3,7 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
 
+	"prolead-meet/backend/internal/infrastructure/logger"
 	"prolead-meet/backend/internal/infrastructure/sfu"
 )
 
@@ -203,6 +205,14 @@ func (h *Hub) handleJoin(client *Client, payload *JoinPayload) {
 	})
 
 	log.Printf("[WS] Peer %s (%s) joined room %s [host=%v listener=%v]", peerID, displayName, roomCode, isHost, client.IsListener)
+	logger.Default().Info(fmt.Sprintf("Participant %s (%s) joined room %s", peerID, displayName, roomCode), map[string]interface{}{
+		"room_code":    roomCode,
+		"peer_id":      peerID,
+		"display_name": displayName,
+		"is_host":      isHost,
+		"is_listener":  client.IsListener,
+		"project_id":   room.ProjectID,
+	})
 
 	go h.dispatchWebhookForRoom(room.ProjectID, "participant.joined", map[string]any{
 		"room_code":    roomCode,

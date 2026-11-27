@@ -9,6 +9,7 @@ import (
 	"prolead-meet/backend/internal/delivery/http/handler"
 	"prolead-meet/backend/internal/delivery/http/middleware"
 	"prolead-meet/backend/internal/delivery/ws"
+	"prolead-meet/backend/internal/infrastructure/logger"
 	"prolead-meet/backend/internal/infrastructure/metrics"
 	"prolead-meet/backend/internal/usecase"
 )
@@ -282,5 +283,5 @@ func (rt *Router) SetupRoutes() http.Handler {
 		http.NotFound(w, r)
 	})
 
-	return middleware.EnableCORS(rateLimiter.RateLimit(mux))
+	return logger.Middleware("prolead-meet")(middleware.EnableCORS(rateLimiter.RateLimit(mux)))
 }
