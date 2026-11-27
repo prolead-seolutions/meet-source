@@ -174,6 +174,9 @@ func (d *asyncDispatcher) send(webhookURL string, event Event) {
 		req.Header.Set("X-ProLead-Event", event.Type)
 		req.Header.Set("X-ProLead-Event-ID", event.ID)
 		req.Header.Set("X-ProLead-Signature", signature)
+		req.Header.Set("X-ProLead-Signature-256", signature)
+		req.Header.Set("X-ProLead-Delivery-Attempt", fmt.Sprintf("%d", attempt))
+		req.Header.Set("X-ProLead-Timestamp", fmt.Sprintf("%d", event.Timestamp.Unix()))
 
 		resp, err := d.client.Do(req)
 		if err == nil {
