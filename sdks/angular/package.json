@@ -1,0 +1,14 @@
+{
+  "name": "@prolead/meet-angular",
+  "version": "1.0.0",
+  "description": "Official ProLead Meet Angular Component SDK",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "peerDependencies": {
+    "@angular/core": ">=18.0.0",
+    "@angular/common": ">=18.0.0"
+  },
+  "dependencies": {
+    "@prolead/meet-embed": "^1.0.0"
+  }
+}

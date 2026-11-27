@@ -1,0 +1,13 @@
+{
+  "name": "@prolead/meet-vue",
+  "version": "1.0.0",
+  "description": "Official ProLead Meet Vue 3 Component SDK",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "peerDependencies": {
+    "vue": ">=3.3.0"
+  },
+  "dependencies": {
+    "@prolead/meet-embed": "^1.0.0"
+  }
+}

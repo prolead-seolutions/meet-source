@@ -1,0 +1,13 @@
+{
+  "name": "@prolead/meet-react",
+  "version": "1.0.0",
+  "description": "Official ProLead Meet React Component SDK",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "peerDependencies": {
+    "react": ">=18.0.0"
+  },
+  "dependencies": {
+    "@prolead/meet-embed": "^1.0.0"
+  }
+}

@@ -36,6 +36,9 @@ func (s *stubRoomUsecase) CloseRoom(ctx context.Context, code string) error {
 	delete(s.rooms, code)
 	return nil
 }
+func (s *stubRoomUsecase) CreateBreakoutRooms(ctx context.Context, parentCode string, count int) ([]entity.Room, error) {
+	return nil, nil
+}
 
 type stubKeyUsecase struct{}
 
@@ -134,5 +137,20 @@ func TestHubJoinNormalizationCapacityAndListenerRole(t *testing.T) {
 	hub.mu.RUnlock()
 	if stillExists {
 		t.Fatal("expected room to be removed after CloseRoom")
+	}
+
+	// 6. GetRoomMetrics tracks call duration and participant metrics
+	metrics, err := hub.GetRoomMetrics("pro-abc-123")
+	if err != nil {
+		t.Fatalf("failed to get room metrics: %v", err)
+	}
+	if metrics.RoomCode != "pro-abc-123" {
+		t.Errorf("expected room_code pro-abc-123, got %s", metrics.RoomCode)
+	}
+	if metrics.TotalParticipantsSeen < 2 {
+		t.Errorf("expected at least 2 participants recorded, got %d", metrics.TotalParticipantsSeen)
+	}
+	if metrics.EndedAt == nil {
+		t.Error("expected EndedAt to be non-nil after CloseRoom")
 	}
 }

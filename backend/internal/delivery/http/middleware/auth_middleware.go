@@ -97,6 +97,12 @@ func (m *AuthMiddleware) OptionalAPIKey(next http.HandlerFunc) http.HandlerFunc 
 }
 
 func extractKey(r *http.Request) string {
+	if key := r.Header.Get("X-ProLead-Key"); key != "" {
+		return key
+	}
+	if key := r.Header.Get("X-ProLead-API-Key"); key != "" {
+		return key
+	}
 	if key := r.Header.Get("X-API-Key"); key != "" {
 		return key
 	}

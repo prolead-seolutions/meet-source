@@ -52,6 +52,18 @@ export interface WebhookTestResult {
   error?: string;
 }
 
+export interface DeadLetterEvent {
+  id: string;
+  event_id: string;
+  type: string;
+  webhook_url: string;
+  payload: string;
+  status_code: number;
+  last_error: string;
+  attempts: number;
+  failed_at: string;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -180,6 +192,21 @@ export class ApiService {
   testWebhook(projectId: string): Observable<WebhookTestResult> {
     return this.http.post<WebhookTestResult>(
       `${this.baseUrl}/projects/${projectId}/webhooks/test`,
+      {},
+      { headers: this.getHeaders() }
+    );
+  }
+
+  getDeadLetterEvents(): Observable<DeadLetterEvent[]> {
+    return this.http.get<DeadLetterEvent[]>(
+      `${this.baseUrl}/webhooks/dlq`,
+      { headers: this.getHeaders() }
+    );
+  }
+
+  replayDeadLetterEvent(id: string): Observable<any> {
+    return this.http.post<any>(
+      `${this.baseUrl}/webhooks/dlq/${id}/replay`,
       {},
       { headers: this.getHeaders() }
     );

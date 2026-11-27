@@ -77,14 +77,21 @@
         <div class="studio-code-card">
           <div class="code-tabs-header">
             <div class="code-tabs">
-              <button class="code-tab" [class.active]="embedSnippetType() === 'html'" (click)="embedSnippetType.set('html')">HTML Iframe</button>
-              <button class="code-tab" [class.active]="embedSnippetType() === 'react'" (click)="embedSnippetType.set('react')">React Component</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'html'" (click)="embedSnippetType.set('html')">HTML</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'react'" (click)="embedSnippetType.set('react')">React</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'angular'" (click)="embedSnippetType.set('angular')">Angular</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'vue'" (click)="embedSnippetType.set('vue')">Vue</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'flutter'" (click)="embedSnippetType.set('flutter')">Flutter</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'node'" (click)="embedSnippetType.set('node')">Node.js</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'python'" (click)="embedSnippetType.set('python')">Python</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'go'" (click)="embedSnippetType.set('go')">Go</button>
+              <button class="code-tab" [class.active]="embedSnippetType() === 'rust'" (click)="embedSnippetType.set('rust')">Rust</button>
             </div>
-            <button class="btn-copy-code" (click)="state.copyToClipboard(embedSnippetType() === 'html' ? embedSnippet : reactEmbedSnippet, 'Code copied')">
+            <button class="btn-copy-code" (click)="state.copyToClipboard(activeSnippet, 'Code copied')">
               Copy Snippet
             </button>
           </div>
-          <pre class="code-snippet-box"><code>{{ embedSnippetType() === 'html' ? embedSnippet : reactEmbedSnippet }}</code></pre>
+          <pre class="code-snippet-box"><code>{{ activeSnippet }}</code></pre>
         </div>
 
         <!-- Live Interactive Embed Preview -->

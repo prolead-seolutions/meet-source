@@ -61,8 +61,8 @@ func EnableCORS(next http.Handler) http.Handler {
 		}
 
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, X-Requested-With")
-		w.Header().Set("Access-Control-Expose-Headers", "Content-Length, X-API-Key")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-ProLead-Key, X-ProLead-API-Key, X-API-Key, X-Requested-With")
+		w.Header().Set("Access-Control-Expose-Headers", "Content-Length, X-ProLead-Key, X-ProLead-API-Key, X-API-Key")
 
 		if r.Method == http.MethodOptions {
 			if !policy.hasWildcard && origin != "" && !policy.allowedOrigins[origin] {

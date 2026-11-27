@@ -9,13 +9,15 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.backend
     ports:
-      - "8080:8080"
+      - "8085:8085"
       - "50000-50100:50000-50100/udp"  # WebRTC media port range
     environment:
-      - PORT=8080
+      - PORT=8085
       - PROLEAD_ENV=${PROLEAD_ENV:-development}
       - PROLEAD_ALLOWED_ORIGIN=${PROLEAD_ALLOWED_ORIGIN:-*}
+      - DB_DRIVER=${DB_DRIVER:-sqlite}
       - DB_PATH=/app/data/prolead.db
+      - DATABASE_URL=${DATABASE_URL:-}
       - TOKEN_SECRET=${TOKEN_SECRET:-prolead_secret_participant_token_auth_key_2026}
       - WEBHOOK_SECRET=${WEBHOOK_SECRET:-prolead_webhook_secret_change_in_prod}
       - TURN_SECRET=${TURN_SECRET:-prolead_turn_secret_change_in_prod}
@@ -27,7 +29,7 @@ services:
       - turnserver
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8085/health"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -37,7 +39,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.frontend
     ports:
-      - "80:80"
+      - "4201:80"
       # Uncomment for HTTPS:
       # - "443:443"
     volumes:

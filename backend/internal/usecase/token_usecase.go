@@ -15,11 +15,12 @@ import (
 )
 
 type ParticipantClaims struct {
-	ProjectID string `json:"project_id"`
-	RoomCode  string `json:"room_code"`
-	Name      string `json:"name"`
-	Role      string `json:"role"` // "host", "speaker", "listener"
-	Exp       int64  `json:"exp"`
+	ProjectID        string `json:"project_id"`
+	RoomCode         string `json:"room_code"`
+	Name             string `json:"name"`
+	Role             string `json:"role"` // "host", "speaker", "listener"
+	RecordingAllowed bool   `json:"recording_allowed,omitempty"`
+	Exp              int64  `json:"exp"`
 }
 
 type TokenUsecase interface {

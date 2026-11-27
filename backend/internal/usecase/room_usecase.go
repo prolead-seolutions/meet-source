@@ -16,6 +16,7 @@ import (
 
 type RoomUsecase interface {
 	CreateRoom(ctx context.Context, projectID, title, customCode string) (*entity.Room, error)
+	CreateBreakoutRooms(ctx context.Context, parentCode string, count int) ([]entity.Room, error)
 	GetRoomByCode(ctx context.Context, code string) (*entity.Room, error)
 	ListRooms(ctx context.Context, projectID string) ([]entity.Room, error)
 	CloseRoom(ctx context.Context, code string) error
@@ -107,6 +108,51 @@ func (u *roomUsecase) CloseRoom(ctx context.Context, code string) error {
 		}()
 	}
 	return err
+}
+
+func (u *roomUsecase) CreateBreakoutRooms(ctx context.Context, parentCode string, count int) ([]entity.Room, error) {
+	parent, err := u.roomRepo.GetByCode(ctx, parentCode)
+	if err != nil {
+		return nil, errors.New("parent room not found or inactive")
+	}
+
+	if count <= 0 {
+		count = 2
+	}
+	if count > 10 {
+		count = 10
+	}
+
+	var breakouts []entity.Room
+	for i := 1; i <= count; i++ {
+		code := fmt.Sprintf("%s-bo-%d", parentCode, i)
+		title := fmt.Sprintf("%s - Breakout %d", parent.Title, i)
+		room := &entity.Room{
+			ID:              uuid.New().String(),
+			ProjectID:       parent.ProjectID,
+			Code:            code,
+			Title:           title,
+			ParentCode:      parentCode,
+			IsActive:        true,
+			MaxParticipants: 20,
+		}
+		if err := u.roomRepo.Create(ctx, room); err != nil {
+			return nil, err
+		}
+		breakouts = append(breakouts, *room)
+	}
+
+	if u.webhookDispatcher != nil {
+		proj, err := u.projectRepo.GetByID(ctx, parent.ProjectID)
+		if err == nil && proj != nil && proj.WebhookURL != "" {
+			u.webhookDispatcher.Dispatch(proj.WebhookURL, "breakout.created", map[string]any{
+				"parent_code": parentCode,
+				"breakouts":   breakouts,
+			})
+		}
+	}
+
+	return breakouts, nil
 }
 
 // generateRoomCode produces a Google Meet style code: "pro-abc-xyz"

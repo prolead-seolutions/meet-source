@@ -949,6 +949,15 @@ export class WebRTCService {
       case 'caption': {
         const cap = msg.payload;
         this.captions.handleRemoteCaption(cap.speaker_name, cap.text, !!cap.is_final);
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({
+            type: 'PROLEAD_MEET_CAPTION',
+            roomCode: this.roomCode,
+            speakerName: cap.speaker_name,
+            text: cap.text,
+            isFinal: !!cap.is_final
+          }, '*');
+        }
         break;
       }
 
@@ -1235,6 +1244,15 @@ export class WebRTCService {
   toggleCaptions(): boolean {
     return this.captions.toggleCaptions(this.displayName, (text, isFinal) => {
       this.sendWS('caption', { text, is_final: isFinal });
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({
+          type: 'PROLEAD_MEET_CAPTION',
+          roomCode: this.roomCode,
+          speakerName: this.displayName,
+          text: text,
+          isFinal: isFinal
+        }, '*');
+      }
     });
   }
 

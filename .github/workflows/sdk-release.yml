@@ -1,0 +1,77 @@
+name: SDK Release & Publishing
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run publish verification without pushing to registries'
+        required: true
+        default: 'true'
+
+jobs:
+  publish-npm:
+    name: Publish TypeScript / React / Angular / Vue SDKs
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        sdk-dir:
+          - sdks/client-embed
+          - sdks/typescript
+          - sdks/react
+          - sdks/angular
+          - sdks/vue
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Build and Package
+        run: |
+          cd ${{ matrix.sdk-dir }}
+          if [ -f "package.json" ]; then
+            npm pack --dry-run
+          fi
+
+  publish-pypi:
+    name: Package Python SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build Wheel & Source Dist
+        run: |
+          cd sdks/python
+          pip install build twine
+          python -m build --sdist --wheel .
+          python -m twine check dist/*
+
+  publish-crates:
+    name: Verify Rust Crate Packaging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cargo Package Dry Run
+        run: |
+          cd sdks/rust
+          cargo package --allow-dirty
+
+  publish-flutter:
+    name: Verify Flutter Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.x'
+          channel: 'stable'
+      - name: Pub Publish Dry Run
+        run: |
+          cd sdks/flutter
+          flutter pub publish --dry-run

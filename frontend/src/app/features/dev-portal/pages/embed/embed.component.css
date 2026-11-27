@@ -189,6 +189,9 @@
 .code-tabs {
   display: flex;
   gap: 6px;
+  overflow-x: auto;
+  max-width: 80%;
+  scrollbar-width: thin;
 }
 
 .code-tab {

@@ -16,8 +16,8 @@ import (
 
 const (
 	writeWait      = 10 * time.Second
-	pongWait       = 60 * time.Second
-	pingPeriod     = (pongWait * 9) / 10
+	pongWait       = 20 * time.Second
+	pingPeriod     = 15 * time.Second
 	maxMessageSize = 512 * 1024 // 512 KB
 )
 
@@ -29,6 +29,7 @@ type Client struct {
 	PeerID      string
 	RoomCode    string
 	DisplayName string
+	JoinedAt    time.Time
 	SFUPeer          *sfu.Peer
 	IsHost           bool // Fix #2
 	IsListener       bool

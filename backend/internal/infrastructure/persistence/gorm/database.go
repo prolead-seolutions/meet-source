@@ -65,6 +65,15 @@ func NewDatabase(dbPath string) (*Database, error) {
 		_ = gormDB.Exec("PRAGMA journal_mode = WAL;").Error
 		_ = gormDB.Exec("PRAGMA busy_timeout = 5000;").Error
 		_ = gormDB.Exec("PRAGMA foreign_keys = ON;").Error
+	} else if driver == "postgres" {
+		// Configure PostgreSQL connection pool for high concurrency
+		sqlDB, err := gormDB.DB()
+		if err == nil {
+			sqlDB.SetMaxOpenConns(25)
+			sqlDB.SetMaxIdleConns(5)
+			sqlDB.SetConnMaxLifetime(15 * time.Minute)
+			sqlDB.SetConnMaxIdleTime(5 * time.Minute)
+		}
 	}
 
 	d := &Database{DB: gormDB}
@@ -85,7 +94,8 @@ func (d *Database) AutoMigrate() error {
 		&entity.Project{},
 		&entity.APIKey{},
 		&entity.Room{},
-		&entity.ChatMessage{}, // Fix #11: chat message persistence
+		&entity.ChatMessage{},     // Fix #11: chat message persistence
+		&entity.RoomCallSession{}, // Persisted call session duration & metrics
 	)
 }
 

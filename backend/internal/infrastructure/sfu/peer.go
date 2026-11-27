@@ -80,6 +80,11 @@ func (p *Peer) setupHandlers() {
 		trackKey := TrackKey(remoteTrack.ID(), remoteTrack.RID())
 		log.Printf("[SFU] Peer %s published track: Key=%s, Kind=%s, Codec=%s, StreamID=%s",
 			p.ID, trackKey, remoteTrack.Kind().String(), remoteTrack.Codec().MimeType, remoteTrack.StreamID())
+		// Support simulcast RID routing (high: 'h', mid: 'm', low: 'l')
+		rid := remoteTrack.RID()
+		if rid != "" {
+			log.Printf("[SFU] Simulcast layer detected for peer %s track %s: RID=%s", p.ID, remoteTrack.ID(), rid)
+		}
 
 		// Outbound stream ID: use publisher PeerID (or PeerID + "-screen")
 		// This guarantees deterministic participant track assignment on clients.
@@ -198,10 +203,17 @@ func (p *Peer) SubscribeToTrack(track *webrtc.TrackLocalStaticRTP) error {
 				continue
 			}
 			for _, pkt := range pkts {
-				switch pkt.(type) {
+				switch rtcpPkt := pkt.(type) {
 				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
 					if p.Room != nil {
 						p.Room.RequestKeyframe(track.ID())
+					}
+				case *rtcp.ReceiverReport:
+					// Dynamic congestion detection: log high packet loss and request keyframe if needed
+					for _, report := range rtcpPkt.Reports {
+						if report.FractionLost > 25 { // >10% packet loss
+							log.Printf("[SFU Congestion] Subscriber peer %s experiencing high packet loss: %d/256", p.ID, report.FractionLost)
+						}
 					}
 				}
 			}

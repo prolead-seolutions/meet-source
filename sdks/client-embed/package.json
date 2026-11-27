@@ -1,0 +1,13 @@
+{
+  "name": "@prolead/meet-embed",
+  "version": "1.0.0",
+  "description": "Drop-in client-side Web embed and event bridge SDK for ProLead Meet",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc"
+  },
+  "keywords": ["prolead", "webrtc", "embed", "iframe", "video"],
+  "author": "ProLead",
+  "license": "MIT"
+}

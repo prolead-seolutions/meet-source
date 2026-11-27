@@ -9,10 +9,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -23,14 +25,30 @@ type Event struct {
 	Data      any       `json:"data"`
 }
 
+type FailedDelivery struct {
+	ID         string    `json:"id"`
+	EventID    string    `json:"event_id"`
+	Type       string    `json:"type"`
+	WebhookURL string    `json:"webhook_url"`
+	Payload    string    `json:"payload"`
+	StatusCode int       `json:"status_code"`
+	LastError  string    `json:"last_error"`
+	Attempts   int       `json:"attempts"`
+	FailedAt   time.Time `json:"failed_at"`
+}
+
 type Dispatcher interface {
 	Dispatch(webhookURL string, eventType string, data any)
+	GetFailedDeliveries() []FailedDelivery
+	ReplayFailedDelivery(id string) (*FailedDelivery, error)
 }
 
 type asyncDispatcher struct {
-	client *http.Client
-	queue  chan dispatchJob
-	secret string
+	client    *http.Client
+	queue     chan dispatchJob
+	secret    string
+	dlqMu     sync.RWMutex
+	dlqEvents []FailedDelivery
 }
 
 type dispatchJob struct {
@@ -39,7 +57,9 @@ type dispatchJob struct {
 }
 
 // NewSafeHTTPClient returns an HTTP client whose DialContext blocks loopback and private network IPs.
+// In development mode (PROLEAD_ENV != "production"), loopback and localhost connections are permitted for local integrations.
 func NewSafeHTTPClient(timeout time.Duration) *http.Client {
+	isProd := os.Getenv("PROLEAD_ENV") == "production"
 	safeTransport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
@@ -51,7 +71,7 @@ func NewSafeHTTPClient(timeout time.Duration) *http.Client {
 				return nil, err
 			}
 			for _, ip := range ips {
-				if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+				if isProd && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()) {
 					return nil, errors.New("SSRF protection: webhook target resolved to restricted internal/private IP")
 				}
 			}
@@ -158,7 +178,72 @@ func (d *asyncDispatcher) send(webhookURL string, event Event) {
 			backoff *= 2
 		}
 	}
+
 	log.Printf("[Webhook] Event %s permanently failed delivery to %s after %d attempts", event.Type, webhookURL, maxRetries)
+
+	// Record failed delivery in DLQ
+	d.dlqMu.Lock()
+	failed := FailedDelivery{
+		ID:         fmt.Sprintf("dlq_%d", time.Now().UnixNano()),
+		EventID:    event.ID,
+		Type:       event.Type,
+		WebhookURL: webhookURL,
+		Payload:    string(bodyBytes),
+		Attempts:   maxRetries,
+		FailedAt:   time.Now().UTC(),
+	}
+	d.dlqEvents = append([]FailedDelivery{failed}, d.dlqEvents...)
+	if len(d.dlqEvents) > 100 {
+		d.dlqEvents = d.dlqEvents[:100]
+	}
+	d.dlqMu.Unlock()
+}
+
+func (d *asyncDispatcher) GetFailedDeliveries() []FailedDelivery {
+	d.dlqMu.RLock()
+	defer d.dlqMu.RUnlock()
+	res := make([]FailedDelivery, len(d.dlqEvents))
+	copy(res, d.dlqEvents)
+	return res
+}
+
+func (d *asyncDispatcher) ReplayFailedDelivery(id string) (*FailedDelivery, error) {
+	d.dlqMu.Lock()
+	var target *FailedDelivery
+	var targetIdx = -1
+	for idx, item := range d.dlqEvents {
+		if item.ID == id {
+			target = &d.dlqEvents[idx]
+			targetIdx = idx
+			break
+		}
+	}
+	d.dlqMu.Unlock()
+
+	if target == nil {
+		return nil, errors.New("dead letter event not found")
+	}
+
+	var event Event
+	if err := json.Unmarshal([]byte(target.Payload), &event); err != nil {
+		event = Event{
+			ID:        target.EventID,
+			Type:      target.Type,
+			Timestamp: time.Now().UTC(),
+			Data:      map[string]string{"raw": target.Payload},
+		}
+	}
+
+	// Trigger immediate async redispatch
+	d.Dispatch(target.WebhookURL, event.Type, event.Data)
+
+	d.dlqMu.Lock()
+	if targetIdx >= 0 && targetIdx < len(d.dlqEvents) {
+		d.dlqEvents = append(d.dlqEvents[:targetIdx], d.dlqEvents[targetIdx+1:]...)
+	}
+	d.dlqMu.Unlock()
+
+	return target, nil
 }
 
 // secureRandomHex returns n cryptographically random bytes encoded as hex. Fix #3.

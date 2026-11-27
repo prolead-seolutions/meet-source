@@ -1,9 +1,13 @@
 package ws
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +21,52 @@ import (
 	"prolead-meet/backend/internal/infrastructure/webhook"
 	"prolead-meet/backend/internal/usecase"
 )
+
+type RoomMetrics struct {
+	RoomCode               string                  `json:"room_code"`
+	IsActive               bool                    `json:"is_active"`
+	StartedAt              *time.Time              `json:"started_at,omitempty"`
+	EndedAt                *time.Time              `json:"ended_at,omitempty"`
+	DurationSeconds        int64                   `json:"duration_seconds"`
+	DurationFormatted      string                  `json:"duration_formatted"`
+	ActiveParticipantCount int                     `json:"active_participant_count"`
+	TotalParticipantsSeen  int                     `json:"total_participants_seen"`
+	Participants           []ParticipantTimeRecord `json:"participants"`
+}
+
+type ParticipantTimeRecord struct {
+	PeerID            string     `json:"peer_id"`
+	DisplayName       string     `json:"display_name"`
+	Role              string     `json:"role"`
+	JoinedAt          time.Time  `json:"joined_at"`
+	LeftAt            *time.Time `json:"left_at,omitempty"`
+	DurationSeconds   int64      `json:"duration_seconds"`
+	DurationFormatted string     `json:"duration_formatted"`
+	IsOnline          bool       `json:"is_online"`
+}
+
+type RoomCallSession struct {
+	StartedAt       time.Time
+	EndedAt         *time.Time
+	DurationSeconds int64
+	Participants    map[string]*ParticipantTimeRecord
+}
+
+func formatDuration(sec int64) string {
+	if sec < 0 {
+		sec = 0
+	}
+	hours := sec / 3600
+	mins := (sec % 3600) / 60
+	secs := sec % 60
+	if hours > 0 {
+		return fmt.Sprintf("%dh %dm %ds", hours, mins, secs)
+	}
+	if mins > 0 {
+		return fmt.Sprintf("%dm %ds", mins, secs)
+	}
+	return fmt.Sprintf("%ds", secs)
+}
 
 // Hub coordinates WebSocket signaling, room membership, and in-call state.
 type Hub struct {
@@ -39,6 +89,9 @@ type Hub struct {
 	// In-call shared state preserved for late joiners
 	whiteboardHistory map[string][]WhiteboardPayload
 	activePolls       map[string]*PollPayload
+
+	// Call session duration and metrics: roomCode -> *RoomCallSession
+	roomSessions map[string]*RoomCallSession
 
 	mu sync.RWMutex
 }
@@ -73,12 +126,19 @@ func NewHub(
 		waitingKnockers:   make(map[string]map[string]*Client),
 		whiteboardHistory: make(map[string][]WhiteboardPayload),
 		activePolls:       make(map[string]*PollPayload),
+		roomSessions:      make(map[string]*RoomCallSession),
 	}
 }
 
 // ServeWS upgrades an HTTP connection after validating optional API key or participant token.
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	rawKey := r.URL.Query().Get("api_key")
+	if rawKey == "" {
+		rawKey = r.Header.Get("X-ProLead-Key")
+	}
+	if rawKey == "" {
+		rawKey = r.Header.Get("X-ProLead-API-Key")
+	}
 	if rawKey == "" {
 		rawKey = r.Header.Get("X-API-Key")
 	}
@@ -357,6 +417,21 @@ func (h *Hub) Unregister(client *Client) {
 				}
 			}
 		}
+
+		// Update call duration & participant time tracking
+		if session, ok := h.roomSessions[roomCode]; ok {
+			now := time.Now().UTC()
+			if pRec, found := session.Participants[peerID]; found {
+				pRec.LeftAt = &now
+				pRec.DurationSeconds = int64(now.Sub(pRec.JoinedAt).Seconds())
+				pRec.DurationFormatted = formatDuration(pRec.DurationSeconds)
+				pRec.IsOnline = false
+			}
+			if len(h.rooms[roomCode]) == 0 {
+				session.EndedAt = &now
+				session.DurationSeconds = int64(now.Sub(session.StartedAt).Seconds())
+			}
+		}
 	}
 	h.mu.Unlock()
 
@@ -417,6 +492,48 @@ func (h *Hub) CloseRoom(roomCode string) {
 	delete(h.rooms, roomCode)
 	delete(h.whiteboardHistory, roomCode)
 	delete(h.activePolls, roomCode)
+
+	var closedProjectID string
+	var finalMetrics *RoomMetrics
+
+	if session, ok := h.roomSessions[roomCode]; ok && session.EndedAt == nil {
+		now := time.Now().UTC()
+		session.EndedAt = &now
+		session.DurationSeconds = int64(now.Sub(session.StartedAt).Seconds())
+		for _, p := range session.Participants {
+			if p.IsOnline {
+				p.IsOnline = false
+				p.LeftAt = &now
+				p.DurationSeconds = int64(now.Sub(p.JoinedAt).Seconds())
+				p.DurationFormatted = formatDuration(p.DurationSeconds)
+			}
+		}
+
+		parts := make([]ParticipantTimeRecord, 0, len(session.Participants))
+		for _, p := range session.Participants {
+			parts = append(parts, *p)
+		}
+		started := session.StartedAt
+		finalMetrics = &RoomMetrics{
+			RoomCode:               roomCode,
+			IsActive:               false,
+			StartedAt:              &started,
+			EndedAt:                session.EndedAt,
+			DurationSeconds:        session.DurationSeconds,
+			DurationFormatted:      formatDuration(session.DurationSeconds),
+			ActiveParticipantCount: 0,
+			TotalParticipantsSeen:  len(session.Participants),
+			Participants:           parts,
+		}
+	}
+	if len(clients) > 0 {
+		for _, c := range clients {
+			if c.ProjectID != "" {
+				closedProjectID = c.ProjectID
+				break
+			}
+		}
+	}
 	h.mu.Unlock()
 
 	for _, client := range clients {
@@ -429,4 +546,73 @@ func (h *Hub) CloseRoom(roomCode string) {
 		h.sfu.RemoveRoom(roomCode)
 	}
 	log.Printf("[Hub] Room %s closed via API, %d participants disconnected", roomCode, len(clients))
+
+	if closedProjectID != "" && finalMetrics != nil {
+		go h.dispatchWebhookForRoom(closedProjectID, "room.closed", finalMetrics)
+	}
+}
+
+// GetRoomMetrics returns the live or historical call duration and participant statistics.
+func (h *Hub) GetRoomMetrics(roomCode string) (*RoomMetrics, error) {
+	roomCode = strings.ToLower(strings.TrimSpace(roomCode))
+	if roomCode == "" {
+		return nil, errors.New("room_code is required")
+	}
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	activeClients := h.rooms[roomCode]
+	isActive := len(activeClients) > 0
+
+	session, hasSession := h.roomSessions[roomCode]
+	if !hasSession {
+		// Verify room exists in database
+		_, err := h.roomUsecase.GetRoomByCode(context.Background(), roomCode)
+		if err != nil {
+			return nil, fmt.Errorf("room not found: %w", err)
+		}
+		return &RoomMetrics{
+			RoomCode:               roomCode,
+			IsActive:               false,
+			DurationSeconds:        0,
+			DurationFormatted:      "0s",
+			ActiveParticipantCount: 0,
+			TotalParticipantsSeen:  0,
+			Participants:           []ParticipantTimeRecord{},
+		}, nil
+	}
+
+	now := time.Now().UTC()
+	var durationSec int64
+	if isActive {
+		durationSec = int64(now.Sub(session.StartedAt).Seconds())
+	} else if session.DurationSeconds > 0 {
+		durationSec = session.DurationSeconds
+	} else if session.EndedAt != nil {
+		durationSec = int64(session.EndedAt.Sub(session.StartedAt).Seconds())
+	}
+
+	participants := make([]ParticipantTimeRecord, 0, len(session.Participants))
+	for _, p := range session.Participants {
+		item := *p
+		if item.IsOnline {
+			item.DurationSeconds = int64(now.Sub(item.JoinedAt).Seconds())
+			item.DurationFormatted = formatDuration(item.DurationSeconds)
+		}
+		participants = append(participants, item)
+	}
+
+	started := session.StartedAt
+	return &RoomMetrics{
+		RoomCode:               roomCode,
+		IsActive:               isActive,
+		StartedAt:              &started,
+		EndedAt:                session.EndedAt,
+		DurationSeconds:        durationSec,
+		DurationFormatted:      formatDuration(durationSec),
+		ActiveParticipantCount: len(activeClients),
+		TotalParticipantsSeen:  len(session.Participants),
+		Participants:           participants,
+	}, nil
 }

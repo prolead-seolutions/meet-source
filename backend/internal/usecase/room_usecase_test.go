@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"prolead-meet/backend/internal/domain/entity"
+	"prolead-meet/backend/internal/infrastructure/webhook"
 	"prolead-meet/backend/internal/usecase"
 )
 
@@ -55,6 +56,18 @@ type mockWebhookDispatcher struct {
 
 func (m *mockWebhookDispatcher) Dispatch(url, eventType string, data any) {
 	m.dispatched = append(m.dispatched, eventType)
+}
+
+func (m *mockWebhookDispatcher) GetFailedDeliveries() []webhook.FailedDelivery {
+	return nil
+}
+
+func (m *mockWebhookDispatcher) ReplayFailedDelivery(id string) (*webhook.FailedDelivery, error) {
+	return nil, nil
+}
+
+func (m *mockRoomRepo) CreateBreakoutRooms(ctx context.Context, parentCode string, count int) ([]entity.Room, error) {
+	return nil, nil
 }
 
 func TestRoomUsecase_CreateAndGetRoom(t *testing.T) {

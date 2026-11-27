@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 
 	"prolead-meet/backend/internal/delivery/http/handler"
@@ -36,6 +37,7 @@ func NewRouter(
 ) *Router {
 	// Gap #8: wire roomHandler closure hook to ws.Hub so live calls are terminated
 	roomHandler.OnRoomClosed = hub.CloseRoom
+	roomHandler.OnGetMetrics = hub.GetRoomMetrics
 
 	var authHandler *handler.AuthHandler
 	var authUsecase usecase.AuthUsecase
@@ -63,7 +65,7 @@ func NewRouter(
 
 func (rt *Router) SetupRoutes() http.Handler {
 	mux := http.NewServeMux()
-	rateLimiter := middleware.NewIPRateLimiter(30, 60)      // Gap #7: 30 req/sec, burst 60
+	rateLimiter := middleware.NewIPRateLimiter(30, 60)     // Gap #7: 30 req/sec, burst 60
 	authRateLimiter := middleware.NewIPRateLimiter(0.2, 5) // Strict brute-force limit on login/register
 
 	// Health Check (public)
@@ -78,6 +80,14 @@ func (rt *Router) SetupRoutes() http.Handler {
 
 	// WebSocket Signaling endpoint (auth handled inside ServeWS itself — Fix #1)
 	mux.HandleFunc("/ws", rt.hub.ServeWS)
+
+	// Serve persisted recordings statically
+	storageDir := os.Getenv("RECORDING_STORAGE_DIR")
+	if storageDir == "" {
+		storageDir = "/tmp/prolead-recordings"
+	}
+	_ = os.MkdirAll(storageDir, 0755)
+	mux.Handle("/recordings/", http.StripPrefix("/recordings/", http.FileServer(http.Dir(storageDir))))
 
 	// API v1 Routing
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +181,24 @@ func (rt *Router) SetupRoutes() http.Handler {
 				return
 			}
 
+			// /api/v1/rooms/{code}/metrics — Call duration & participant time tracking
+			if len(parts) >= 5 && parts[4] == "metrics" {
+				rt.authMiddleware.RequireAPIKey(rt.roomHandler.GetMetrics).ServeHTTP(w, r)
+				return
+			}
+
+			// /api/v1/rooms/{code}/recordings — Recording upload & archival
+			if len(parts) >= 5 && parts[4] == "recordings" {
+				rt.authMiddleware.RequireAPIKey(rt.roomHandler.UploadRecording).ServeHTTP(w, r)
+				return
+			}
+
+			// /api/v1/rooms/{code}/breakouts — Breakout rooms creation
+			if len(parts) >= 5 && parts[4] == "breakouts" {
+				rt.authMiddleware.RequireAPIKey(rt.roomHandler.CreateBreakouts).ServeHTTP(w, r)
+				return
+			}
+
 			if len(parts) == 4 {
 				if r.Method == http.MethodDelete {
 					// Fix #14: DELETE /api/v1/rooms/{code}
@@ -191,6 +219,16 @@ func (rt *Router) SetupRoutes() http.Handler {
 			if len(parts) >= 4 && parts[3] == "summary" {
 				// Fix #5: AI summary requires auth
 				rt.authMiddleware.RequireAPIKey(rt.aiHandler.GenerateSummary).ServeHTTP(w, r)
+				return
+			}
+
+		case "webhooks":
+			if len(parts) >= 4 && parts[3] == "dlq" {
+				if len(parts) >= 6 && parts[5] == "replay" {
+					rt.authMiddleware.RequireAPIKey(rt.projectHandler.ReplayDeadLetterEvent).ServeHTTP(w, r)
+					return
+				}
+				rt.authMiddleware.RequireAPIKey(rt.projectHandler.GetDeadLetterEvents).ServeHTTP(w, r)
 				return
 			}
 		}

@@ -2,11 +2,15 @@ package webhook
 
 import (
 	"net/http"
+	"os"
 	"testing"
 	"time"
 )
 
 func TestNewSafeHTTPClientBlocksPrivateAndLoopbackTargets(t *testing.T) {
+	os.Setenv("PROLEAD_ENV", "production")
+	defer os.Unsetenv("PROLEAD_ENV")
+
 	client := NewSafeHTTPClient(2 * time.Second)
 
 	blockedTargets := []string{
@@ -22,7 +26,7 @@ func TestNewSafeHTTPClientBlocksPrivateAndLoopbackTargets(t *testing.T) {
 			t.Fatalf("failed to build request for %s: %v", target, err)
 		}
 		if _, err := client.Do(req); err == nil {
-			t.Errorf("expected SSRF protection error for %s, got nil", target)
+			t.Errorf("expected SSRF protection error for %s in production, got nil", target)
 		}
 	}
 }

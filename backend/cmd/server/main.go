@@ -66,9 +66,12 @@ func main() {
 	// 5. Delivery Layer: Handlers & WebSocket Hub
 	authHandler := handler.NewAuthHandler(authUsecase)
 	projectHandler := handler.NewProjectHandler(projectUsecase)
+	projectHandler.SetWebhookDispatcher(webhookDispatcher)
 	apiKeyHandler := handler.NewAPIKeyHandler(apiKeyUsecase)
 	tokenHandler := handler.NewTokenHandler(tokenUsecase)
 	roomHandler := handler.NewRoomHandler(roomUsecase)
+	roomHandler.SetProjectUsecase(projectUsecase)
+	roomHandler.SetWebhookDispatcher(webhookDispatcher)
 	iceHandler := handler.NewICEHandler(iceUsecase)
 	aiHandler := handler.NewAIHandler()
 

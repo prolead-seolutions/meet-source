@@ -81,6 +81,14 @@ export class QualityTelemetryService {
         };
         this.networkQuality.set(snapshot);
         onReport(snapshot);
+
+        // Emit quality event to parent container when embedded in iframe
+        if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+          window.parent.postMessage({
+            type: 'PROLEAD_MEET_QUALITY',
+            ...snapshot
+          }, '*');
+        }
       } catch {
         // Silently ignore transient stats errors
       }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -67,16 +68,20 @@ func (u *iceUsecase) GetICEServers(userID string) ([]ICEServer, error) {
 		},
 	}
 
-	// Only include TURN server if a real external TURN host is configured
-	if u.turnHost != "" && u.turnHost != "localhost" && u.turnHost != "127.0.0.1" {
-		servers = append(servers, ICEServer{
-			URLs: []string{
-				fmt.Sprintf("turn:%s:3478?transport=udp", u.turnHost),
-				fmt.Sprintf("turn:%s:3478?transport=tcp", u.turnHost),
-			},
-			Username:   username,
-			Credential: credential,
-		})
+	// Add configured TURN hosts (comma-separated for multi-region support e.g. "turn-us.prolead.io,turn-eu.prolead.io")
+	hosts := strings.Split(u.turnHost, ",")
+	for _, h := range hosts {
+		h = strings.TrimSpace(h)
+		if h != "" && h != "localhost" && h != "127.0.0.1" {
+			servers = append(servers, ICEServer{
+				URLs: []string{
+					fmt.Sprintf("turn:%s:3478?transport=udp", h),
+					fmt.Sprintf("turn:%s:3478?transport=tcp", h),
+				},
+				Username:   username,
+				Credential: credential,
+			})
+		}
 	}
 
 	return servers, nil

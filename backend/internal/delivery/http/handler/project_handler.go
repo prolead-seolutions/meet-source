@@ -17,11 +17,16 @@ import (
 )
 
 type ProjectHandler struct {
-	projectUsecase usecase.ProjectUsecase
+	projectUsecase    usecase.ProjectUsecase
+	webhookDispatcher webhook.Dispatcher
 }
 
 func NewProjectHandler(projectUsecase usecase.ProjectUsecase) *ProjectHandler {
 	return &ProjectHandler{projectUsecase: projectUsecase}
+}
+
+func (h *ProjectHandler) SetWebhookDispatcher(wd webhook.Dispatcher) {
+	h.webhookDispatcher = wd
 }
 
 type createProjectReq struct {
@@ -227,6 +232,60 @@ func (h *ProjectHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
+}
+
+// GetDeadLetterEvents returns failed webhook deliveries for inspection.
+// GET /api/v1/webhooks/dlq
+func (h *ProjectHandler) GetDeadLetterEvents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	var events []webhook.FailedDelivery
+	if h.webhookDispatcher != nil {
+		events = h.webhookDispatcher.GetFailedDeliveries()
+	}
+	if events == nil {
+		events = []webhook.FailedDelivery{}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(events)
+}
+
+// ReplayDeadLetterEvent replays a failed webhook delivery.
+// POST /api/v1/webhooks/dlq/{id}/replay
+func (h *ProjectHandler) ReplayDeadLetterEvent(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) < 5 {
+		http.Error(w, `{"error":"dead letter event id required"}`, http.StatusBadRequest)
+		return
+	}
+	id := parts[4]
+
+	if h.webhookDispatcher == nil {
+		http.Error(w, `{"error":"webhook dispatcher not configured"}`, http.StatusInternalServerError)
+		return
+	}
+
+	replayed, err := h.webhookDispatcher.ReplayFailedDelivery(id)
+	if err != nil {
+		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":   "replayed",
+		"event_id": replayed.EventID,
+		"target":   replayed.WebhookURL,
+	})
 }
 
 // validateWebhookURL ensures webhook URLs are legitimate and prevents SSRF attacks. Fix #8.

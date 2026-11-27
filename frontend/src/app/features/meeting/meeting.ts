@@ -246,6 +246,11 @@ export class MeetingComponent implements OnInit, AfterViewInit, OnDestroy {
     // Join WebRTC room with optional API key or participant token for authentication
     await this.webrtc.joinRoom(code, name, apiKey, false, token);
 
+    // Auto-enable dynamic security watermark if requested via URL query params or enterprise policy
+    if (this.route.snapshot.queryParamMap.get('watermark') === '1') {
+      this.webrtc.setWatermark(true, `${name} • ${code}`);
+    }
+
     // Attach local stream to local video element
     const stream = this.webrtc.localStream();
     if (stream && this.localVideoRef?.nativeElement) {
@@ -410,6 +415,13 @@ export class MeetingComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   leaveCall(): void {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({
+        type: 'PROLEAD_MEET_LEAVE',
+        roomCode: this.roomCode(),
+        peerId: this.webrtc.getMyPeerId()
+      }, '*');
+    }
     this.webrtc.leaveRoom();
     this.router.navigate(['/']);
   }
@@ -449,6 +461,12 @@ export class MeetingComponent implements OnInit, AfterViewInit, OnDestroy {
       message: 'Are you sure you want to conclude the meeting for all participants?',
       confirmText: 'End Meeting',
       onConfirm: () => {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({
+            type: 'PROLEAD_MEET_ENDED',
+            roomCode: this.roomCode()
+          }, '*');
+        }
         this.webrtc.endMeetingForAll();
         this.confirmDialog.set(null);
       }

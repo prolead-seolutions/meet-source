@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
@@ -122,6 +123,7 @@ func (h *Hub) handleJoin(client *Client, payload *JoinPayload) {
 	client.SFUPeer = sfuPeer
 	client.IsHost = isHost
 	client.ProjectID = room.ProjectID
+	client.JoinedAt = time.Now().UTC()
 
 	if !sfuRoom.AddPeer(sfuPeer) {
 		_ = pc.Close()
@@ -134,6 +136,31 @@ func (h *Hub) handleJoin(client *Client, payload *JoinPayload) {
 		h.rooms[roomCode] = make(map[string]*Client)
 	}
 	h.rooms[roomCode][peerID] = client
+
+	// Track call start time & participant entry
+	if _, ok := h.roomSessions[roomCode]; !ok {
+		h.roomSessions[roomCode] = &RoomCallSession{
+			StartedAt:    client.JoinedAt,
+			Participants: make(map[string]*ParticipantTimeRecord),
+		}
+	} else if h.roomSessions[roomCode].StartedAt.IsZero() || h.roomSessions[roomCode].EndedAt != nil {
+		// New call session for this room
+		h.roomSessions[roomCode].StartedAt = client.JoinedAt
+		h.roomSessions[roomCode].EndedAt = nil
+	}
+	participantRole := "speaker"
+	if isHost {
+		participantRole = "host"
+	}
+	h.roomSessions[roomCode].Participants[peerID] = &ParticipantTimeRecord{
+		PeerID:            peerID,
+		DisplayName:       displayName,
+		Role:              participantRole,
+		JoinedAt:          client.JoinedAt,
+		DurationSeconds:   0,
+		DurationFormatted: "0s",
+		IsOnline:          true,
+	}
 
 	existingParticipants := make([]ParticipantInfo, 0, len(h.rooms[roomCode])-1)
 	for id, otherClient := range h.rooms[roomCode] {

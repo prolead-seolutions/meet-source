@@ -133,4 +133,21 @@ func TestEndToEnd_RegisterProjectKeyRoomAndTokenFlow(t *testing.T) {
 		t.Fatalf("generate token failed: err=%v status=%v", err, tokResp)
 	}
 	_ = tokResp.Body.Close()
+
+	// 6. Query Room Call Metrics via X-ProLead-Key
+	metricsReq, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/rooms/"+room.Code+"/metrics", nil)
+	metricsReq.Header.Set("X-ProLead-Key", keyOut.RawKey)
+	metricsResp, err := http.DefaultClient.Do(metricsReq)
+	if err != nil || metricsResp.StatusCode != http.StatusOK {
+		t.Fatalf("get room metrics failed: err=%v status=%v", err, metricsResp)
+	}
+	var metricsOut struct {
+		RoomCode        string `json:"room_code"`
+		DurationSeconds int64  `json:"duration_seconds"`
+	}
+	_ = json.NewDecoder(metricsResp.Body).Decode(&metricsOut)
+	_ = metricsResp.Body.Close()
+	if metricsOut.RoomCode != room.Code {
+		t.Fatalf("expected metrics for room %s, got %s", room.Code, metricsOut.RoomCode)
+	}
 }

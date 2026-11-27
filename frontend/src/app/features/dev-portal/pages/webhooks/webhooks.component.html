@@ -121,9 +121,56 @@
               <td>Fired when post-meeting AI transcripts and action items are compiled.</td>
               <td><code>room_code, summary, key_decisions, action_items</code></td>
             </tr>
+            <tr>
+              <td><code>recording.ready</code></td>
+              <td>Fired when meeting recording is packaged and archived in storage.</td>
+              <td><code>room_code, recording_url, size_bytes, created_at</code></td>
+            </tr>
           </tbody>
         </table>
       </div>
+    </div>
+
+    <!-- Dead Letter Queue (DLQ) Card -->
+    <div class="events-catalog-card" style="margin-top: 16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h4 style="margin:0">Dead Letter Deliveries &amp; Replay (DLQ)</h4>
+        <button class="btn-secondary btn-sm" (click)="loadDLQ()" [disabled]="dlqLoading()">
+          {{ dlqLoading() ? 'Refreshing...' : 'Refresh DLQ' }}
+        </button>
+      </div>
+
+      <div class="catalog-table-wrap" *ngIf="dlqEvents().length > 0; else noDLQ">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Event</th>
+              <th>Target URL</th>
+              <th>Attempts</th>
+              <th>Failed At</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let item of dlqEvents()">
+              <td><code>{{ item.type }}</code></td>
+              <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ item.webhook_url }}</td>
+              <td><span class="badge badge-warning">{{ item.attempts }} retries</span></td>
+              <td>{{ item.failed_at | date:'shortTime' }}</td>
+              <td>
+                <button class="btn-primary btn-sm" (click)="replayDLQ(item.id)">
+                  Replay
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ng-template #noDLQ>
+        <p style="color:var(--text-muted);font-size:0.85rem;padding:8px 0;margin:0">
+          No failed webhook deliveries. All events successfully delivered.
+        </p>
+      </ng-template>
     </div>
   </section>
 </div>
