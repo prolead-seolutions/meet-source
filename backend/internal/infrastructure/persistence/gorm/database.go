@@ -64,6 +64,7 @@ func NewDatabase(dbPath string) (*Database, error) {
 		}
 		_ = gormDB.Exec("PRAGMA journal_mode = WAL;").Error
 		_ = gormDB.Exec("PRAGMA busy_timeout = 5000;").Error
+		_ = gormDB.Exec("PRAGMA synchronous = NORMAL;").Error
 		_ = gormDB.Exec("PRAGMA foreign_keys = ON;").Error
 	} else if driver == "postgres" {
 		// Configure PostgreSQL connection pool for high concurrency

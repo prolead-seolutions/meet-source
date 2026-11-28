@@ -96,7 +96,35 @@ echo -e "${GREEN}✓ Node $(node -v) / npm $(npm -v) active${NC}"
 
 # Ensure required packages
 apt-get update -qq
-apt-get install -y -qq git curl make nginx ufw rsync sqlite3
+apt-get install -y -qq git curl make nginx ufw rsync sqlite3 coturn
+
+echo -e "${YELLOW}Phase 1.5: Kernel Socket Buffers & WebRTC Limits Hardening${NC}"
+mkdir -p /etc/sysctl.d /etc/systemd/journald.conf.d
+
+cat << 'SYSCTL_EOF' > /etc/sysctl.d/99-promentor.conf
+# High-concurrency socket buffers & connection backlogs for WebRTC media
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+net.core.rmem_default = 262144
+net.core.wmem_default = 262144
+fs.file-max = 2097152
+net.core.somaxconn = 65535
+net.ipv4.tcp_max_syn_backlog = 8192
+net.ipv4.ip_local_port_range = 1024 65535
+SYSCTL_EOF
+
+sysctl --system >/dev/null 2>&1 || true
+echo -e "${GREEN}✓ Kernel socket buffers & file descriptors tuned (99-promentor.conf)${NC}"
+
+# Cap systemd journald log disk usage to 1GB
+cat << 'JOURNAL_EOF' > /etc/systemd/journald.conf.d/promentor.conf
+[Journal]
+SystemMaxUse=1G
+SystemMaxFileSize=100M
+JOURNAL_EOF
+
+systemctl restart systemd-journald >/dev/null 2>&1 || true
+echo -e "${GREEN}✓ Systemd journal size capped at 1GB${NC}"
 
 echo -e "${YELLOW}Phase 2: Directory Setup & Source Sync${NC}"
 
@@ -142,9 +170,18 @@ chown -R $USER:$GROUP "$APP_DIR"
 
 echo -e "${YELLOW}Phase 3: Production Environment Configuration${NC}"
 
+# Auto-detect Public IP for WebRTC NAT traversal
+DETECTED_PUBLIC_IP=$(curl -s -4 --max-time 3 ifconfig.me 2>/dev/null || curl -s -4 --max-time 3 icanhazip.com 2>/dev/null || curl -s -4 --max-time 3 api.ipify.org 2>/dev/null || echo "")
+
+# Synchronize TOKEN_SECRET with ProMentor's PROLEAD_MEET_SECRET if present
+SYNCED_TOKEN_SECRET=""
+if [ -f "/opt/promentor/backend/.env" ]; then
+    SYNCED_TOKEN_SECRET=$(grep -E "^PROLEAD_MEET_SECRET=" /opt/promentor/backend/.env 2>/dev/null | cut -d= -f2- | tr -d '"'\'' ' || true)
+fi
+
 if [ ! -f "$APP_DIR/.env" ]; then
     echo -e "${YELLOW}Creating production .env for ProLead Meet...${NC}"
-    TOKEN_SECRET=$(openssl rand -hex 32 2>/dev/null || echo "pl_token_secret_$(date +%s)")
+    TOKEN_SECRET=${SYNCED_TOKEN_SECRET:-$(openssl rand -hex 32 2>/dev/null || echo "pl_token_secret_$(date +%s)")}
     WEBHOOK_SECRET=$(openssl rand -hex 32 2>/dev/null || echo "pl_webhook_secret_$(date +%s)")
     TURN_SECRET=$(openssl rand -hex 32 2>/dev/null || echo "pl_turn_secret_$(date +%s)")
 
@@ -165,6 +202,7 @@ TURN_SECRET=$TURN_SECRET
 
 # WebRTC & Media SFU Traversal
 TURN_HOST=$DEFAULT_DOMAIN
+PUBLIC_IP=$DETECTED_PUBLIC_IP
 UDP_PORT_MIN=50000
 UDP_PORT_MAX=50100
 
@@ -176,9 +214,17 @@ PROLEAD_LOGGER_ENABLED=true
 EOF
     chown $USER:$GROUP "$APP_DIR/.env"
     chmod 600 "$APP_DIR/.env"
-    echo -e "${GREEN}✓ Generated secure production .env at $APP_DIR/.env${NC}"
+    echo -e "${GREEN}✓ Generated secure production .env at $APP_DIR/.env (Public IP: ${DETECTED_PUBLIC_IP:-N/A})${NC}"
 else
     echo -e "${GREEN}✓ Preserving existing .env at $APP_DIR/.env${NC}"
+    # Synchronize token secret with ProMentor if needed
+    if [ -n "$SYNCED_TOKEN_SECRET" ]; then
+        sed -i "s|^TOKEN_SECRET=.*|TOKEN_SECRET=$SYNCED_TOKEN_SECRET|g" "$APP_DIR/.env"
+        echo -e "${GREEN}✓ Synchronized TOKEN_SECRET with ProMentor PROLEAD_MEET_SECRET${NC}"
+    fi
+    if [ -n "$DETECTED_PUBLIC_IP" ] && ! grep -q "^PUBLIC_IP=[0-9]" "$APP_DIR/.env" 2>/dev/null; then
+        sed -i "s|^PUBLIC_IP=.*|PUBLIC_IP=$DETECTED_PUBLIC_IP|g" "$APP_DIR/.env"
+    fi
     # Ensure allowed origins include promentor domains
     if ! grep -q "getpromentor.com" "$APP_DIR/.env" 2>/dev/null; then
         sed -i "s|PROLEAD_ALLOWED_ORIGIN=.*|PROLEAD_ALLOWED_ORIGIN=$PROLEAD_ALLOWED_ORIGIN|g" "$APP_DIR/.env"
@@ -262,6 +308,36 @@ systemctl daemon-reload
 systemctl enable $APP_NAME
 systemctl restart $APP_NAME
 echo -e "${GREEN}✓ Systemd service $APP_NAME active on Port $BACKEND_PORT${NC}"
+
+echo -e "${YELLOW}Phase 6.5: Configuring Coturn STUN/TURN Media Relay Server${NC}"
+TURN_CONF="/etc/turnserver.conf"
+TURN_SEC=$(grep -E "^TURN_SECRET=" "$APP_DIR/.env" | cut -d= -f2- | tr -d '"'\'' ')
+
+cat << COTURN_EOF > "$TURN_CONF"
+# Coturn configuration for ProLead Meet
+listening-port=3478
+tls-listening-port=5349
+realm=$DEFAULT_DOMAIN
+server-name=$DEFAULT_DOMAIN
+fingerprint
+lt-cred-mech
+use-auth-secret
+static-auth-secret=${TURN_SEC:-prolead_turn_secret_auth_token_2026_xyz}
+min-port=49152
+max-port=65535
+no-multicast-peers
+no-cli
+log-file=/var/log/turnserver.log
+verbose
+COTURN_EOF
+
+if [ -f "/etc/default/coturn" ]; then
+    sed -i 's/^#*TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn
+fi
+
+systemctl enable coturn >/dev/null 2>&1 || true
+systemctl restart coturn >/dev/null 2>&1 || true
+echo -e "${GREEN}✓ Coturn STUN/TURN server active on port 3478 (UDP/TCP) with dynamic HMAC-SHA256 tokens${NC}"
 
 echo -e "${YELLOW}Phase 7: Nginx Web Server & SSL Configuration${NC}"
 
@@ -426,13 +502,18 @@ ln -sf /etc/nginx/sites-available/$APP_NAME /etc/nginx/sites-enabled/
 nginx -t && systemctl reload nginx || systemctl restart nginx
 echo -e "${GREEN}✓ Nginx configured for $MEET_DOMAIN${NC}"
 
-echo -e "${YELLOW}Phase 8: WebRTC Media Port Firewall Configuration (UFW)${NC}"
+echo -e "${YELLOW}Phase 8: WebRTC & Coturn Media Port Firewall Configuration (UFW)${NC}"
 
-read -p "Do you want to configure UFW firewall for WebRTC media ports (50000-50100/udp)? (y/n) [default: y]: " SETUP_UFW
+read -p "Do you want to configure UFW firewall for WebRTC media ports & Coturn? (y/n) [default: y]: " SETUP_UFW
 SETUP_UFW=${SETUP_UFW:-y}
 if [ "$SETUP_UFW" = "y" ]; then
     ufw allow 50000:50100/udp comment 'ProLead Meet WebRTC SFU Media'
-    echo -e "${GREEN}✓ UFW Firewall: UDP ports 50000-50100 opened for WebRTC RTP/RTCP media streams.${NC}"
+    ufw allow 3478/tcp comment 'Coturn STUN/TURN TCP'
+    ufw allow 3478/udp comment 'Coturn STUN/TURN UDP'
+    ufw allow 5349/tcp comment 'Coturn TURNS TLS'
+    ufw allow 5349/udp comment 'Coturn TURNS DTLS'
+    ufw allow 49152:65535/udp comment 'Coturn Media Relay Ports'
+    echo -e "${GREEN}✓ UFW Firewall: Opened WebRTC SFU (50000-50100/udp) and Coturn STUN/TURN relay ports.${NC}"
 fi
 
 echo ""
