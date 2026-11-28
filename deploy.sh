@@ -126,6 +126,36 @@ JOURNAL_EOF
 systemctl restart systemd-journald >/dev/null 2>&1 || true
 echo -e "${GREEN}✓ Systemd journal size capped at 1GB${NC}"
 
+# Configure Fail2ban for SSH and Nginx Rate Limits
+if command -v fail2ban-client &>/dev/null || [ -d /etc/fail2ban ]; then
+    cat << 'FAIL2BAN_EOF' > /etc/fail2ban/jail.local
+[DEFAULT]
+bantime = 1h
+findtime = 10m
+maxretry = 5
+
+[sshd]
+enabled = true
+port = ssh
+filter = sshd
+maxretry = 3
+
+[nginx-http-auth]
+enabled = true
+filter = nginx-http-auth
+port = http,https
+
+[nginx-limit-req]
+enabled = true
+filter = nginx-limit-req
+port = http,https
+maxretry = 10
+FAIL2BAN_EOF
+    systemctl enable fail2ban >/dev/null 2>&1 || true
+    systemctl restart fail2ban >/dev/null 2>&1 || true
+    echo -e "${GREEN}✓ Fail2ban hardened for SSH and Nginx (jail.local)${NC}"
+fi
+
 echo -e "${YELLOW}Phase 2: Directory Setup & Source Sync${NC}"
 
 mkdir -p /opt/prolead-meet
@@ -240,6 +270,41 @@ sudo -u $USER bash -c "cd '$APP_DIR' && env PATH=\"\$PATH:/usr/local/go/bin\" go
 chmod +x "$APP_DIR/bin/server"
 echo -e "${GREEN}✓ ProLead Meet binary compiled: $APP_DIR/bin/server${NC}"
 
+echo -e "${YELLOW}Phase 4.5: SQLite WAL Online Automated Backup Configuration${NC}"
+mkdir -p /var/backups/prolead_meet
+cat << 'BACKUP_SQLITE_EOF' > "$APP_DIR/backup_sqlite.sh"
+#!/usr/bin/env bash
+set -euo pipefail
+BACKUP_DIR="/var/backups/prolead_meet"
+RETENTION_DAYS=7
+TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+BACKUP_FILE="$BACKUP_DIR/prolead_meet_${TIMESTAMP}.db"
+DB_SOURCE="/opt/prolead-meet/database.sqlite"
+[ -f "/opt/prolead-meet/backend/meet.db" ] && DB_SOURCE="/opt/prolead-meet/backend/meet.db"
+
+mkdir -p "$BACKUP_DIR"
+if [ -f "$DB_SOURCE" ]; then
+    sqlite3 "$DB_SOURCE" ".backup '$BACKUP_FILE'"
+    gzip -f "$BACKUP_FILE"
+    find "$BACKUP_DIR" -name "*.db.gz" -type f -mtime +$RETENTION_DAYS -delete
+    echo "[$(date)] SQLite online backup completed: ${BACKUP_FILE}.gz"
+
+    # Off-site backup sync (if RCLONE_REMOTE is configured in /opt/prolead-meet/.env)
+    if [ -f "/opt/prolead-meet/.env" ]; then
+        RCLONE_TARGET=$(grep -E "^RCLONE_REMOTE=" /opt/prolead-meet/.env 2>/dev/null | cut -d= -f2- | tr -d '"'\'' ')
+        if [ -n "$RCLONE_TARGET" ] && command -v rclone &>/dev/null; then
+            rclone copy "${BACKUP_FILE}.gz" "$RCLONE_TARGET" >> /opt/prolead-meet/logs/backup.log 2>&1 || true
+            echo "[$(date)] Synced SQLite backup to off-site remote: $RCLONE_TARGET"
+        fi
+    fi
+fi
+BACKUP_SQLITE_EOF
+
+chmod +x "$APP_DIR/backup_sqlite.sh"
+CRON_JOB="0 3 * * * /bin/bash $APP_DIR/backup_sqlite.sh >> /var/log/prolead_meet_backup.log 2>&1"
+(crontab -l 2>/dev/null | grep -v "backup_sqlite.sh" ; echo "$CRON_JOB") | crontab -
+echo -e "${GREEN}✓ SQLite online automated backup configured (03:00 AM UTC)${NC}"
+
 echo -e "${YELLOW}Phase 5: Building Frontend Angular SPA${NC}"
 
 BUILD_TMP="/opt/prolead-meet/frontend-build"
@@ -313,6 +378,11 @@ echo -e "${YELLOW}Phase 6.5: Configuring Coturn STUN/TURN Media Relay Server${NC
 TURN_CONF="/etc/turnserver.conf"
 TURN_SEC=$(grep -E "^TURN_SECRET=" "$APP_DIR/.env" | cut -d= -f2- | tr -d '"'\'' ')
 
+EXTERNAL_IP_DIRECTIVE=""
+if [ -n "$DETECTED_PUBLIC_IP" ]; then
+    EXTERNAL_IP_DIRECTIVE="external-ip=$DETECTED_PUBLIC_IP"
+fi
+
 cat << COTURN_EOF > "$TURN_CONF"
 # Coturn configuration for ProLead Meet
 listening-port=3478
@@ -325,6 +395,7 @@ use-auth-secret
 static-auth-secret=${TURN_SEC:-prolead_turn_secret_auth_token_2026_xyz}
 min-port=49152
 max-port=65535
+$EXTERNAL_IP_DIRECTIVE
 no-multicast-peers
 no-cli
 log-file=/var/log/turnserver.log
@@ -381,7 +452,7 @@ server {
 }
 
 server {
-    listen 443 ssl;
+    listen 443 ssl http2;
     server_name $MEET_DOMAIN;
     server_tokens off;
 
