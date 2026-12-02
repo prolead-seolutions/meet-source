@@ -48,4 +48,5 @@ out-tsc/
 bazel-out/
 frontend/test-results/
 frontend/playwright-report/
+dist-prod/
 

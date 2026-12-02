@@ -17,7 +17,7 @@ APP_DIR="/opt/prolead-meet/backend"
 WEB_DIR="/var/www/prolead-meet"
 USER="afari"
 GROUP="www-data"
-BACKEND_PORT=8085
+BACKEND_PORT=9095
 DEFAULT_DOMAIN="meet.proleadsolutions.co"
 PROLEAD_ALLOWED_ORIGIN="https://meet.proleadsolutions.co,https://getpromentor.com,https://www.getpromentor.com,https://admin.getpromentor.com"
 
@@ -61,8 +61,8 @@ fi
 
 # Ensure Go toolchain
 if ! command -v go &> /dev/null && [ ! -f "/usr/local/go/bin/go" ]; then
-    echo -e "${YELLOW}Go is not installed. Installing Go 1.24...${NC}"
-    wget -q https://go.dev/dl/go1.24.0.linux-amd64.tar.gz || wget -q https://go.dev/dl/go1.23.6.linux-amd64.tar.gz
+    echo -e "${YELLOW}Go is not installed. Installing Go 1.26...${NC}"
+    wget -q https://go.dev/dl/go1.26.0.linux-amd64.tar.gz || wget -q https://go.dev/dl/go1.25.0.linux-amd64.tar.gz
     rm -rf /usr/local/go
     tar -C /usr/local -xzf go*.linux-amd64.tar.gz
     rm -f go*.linux-amd64.tar.gz
@@ -211,6 +211,7 @@ fi
 
 if [ ! -f "$APP_DIR/.env" ]; then
     echo -e "${YELLOW}Creating production .env for ProLead Meet...${NC}"
+    AUTH_SECRET=$(openssl rand -hex 32 2>/dev/null || echo "pl_auth_secret_$(date +%s)")
     TOKEN_SECRET=${SYNCED_TOKEN_SECRET:-$(openssl rand -hex 32 2>/dev/null || echo "pl_token_secret_$(date +%s)")}
     WEBHOOK_SECRET=$(openssl rand -hex 32 2>/dev/null || echo "pl_webhook_secret_$(date +%s)")
     TURN_SECRET=$(openssl rand -hex 32 2>/dev/null || echo "pl_turn_secret_$(date +%s)")
@@ -226,6 +227,7 @@ DB_DRIVER=sqlite
 DB_PATH=$APP_DIR/prolead.db
 
 # Cryptographic Keys
+AUTH_SECRET=$AUTH_SECRET
 TOKEN_SECRET=$TOKEN_SECRET
 WEBHOOK_SECRET=$WEBHOOK_SECRET
 TURN_SECRET=$TURN_SECRET
@@ -279,7 +281,8 @@ BACKUP_DIR="/var/backups/prolead_meet"
 RETENTION_DAYS=7
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILE="$BACKUP_DIR/prolead_meet_${TIMESTAMP}.db"
-DB_SOURCE="/opt/prolead-meet/database.sqlite"
+DB_SOURCE="/opt/prolead-meet/backend/prolead.db"
+[ -f "/opt/prolead-meet/database.sqlite" ] && DB_SOURCE="/opt/prolead-meet/database.sqlite"
 [ -f "/opt/prolead-meet/backend/meet.db" ] && DB_SOURCE="/opt/prolead-meet/backend/meet.db"
 
 mkdir -p "$BACKUP_DIR"
@@ -470,10 +473,10 @@ server {
     ssl_prefer_server_ciphers on;
     ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384';
 
-    # WebRTC Permissions Policy for Live Video & Audio
+    # WebRTC Permissions Policy & Embed-safe framing for ProMentor
     add_header Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), autoplay=(self)" always;
     add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Content-Security-Policy "frame-ancestors 'self' https://getpromentor.com https://*.getpromentor.com;" always;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
 
     root $WEB_DIR;

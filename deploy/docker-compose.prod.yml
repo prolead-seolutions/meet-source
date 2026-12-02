@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-prolead_meet}
+      POSTGRES_USER: ${POSTGRES_USER:-prolead}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - prolead_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-prolead} -d ${POSTGRES_DB:-prolead_meet}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    ports:
+      - "8085:8085"
+      - "50000-50100:50000-50100/udp"
+    environment:
+      PORT: "8085"
+      PROLEAD_ENV: "production"
+      PROLEAD_ALLOWED_ORIGIN: ${PROLEAD_ALLOWED_ORIGIN:?PROLEAD_ALLOWED_ORIGIN is required}
+      DB_DRIVER: "postgres"
+      DATABASE_URL: "postgres://${POSTGRES_USER:-prolead}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-prolead_meet}?sslmode=disable"
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      TOKEN_SECRET: ${TOKEN_SECRET:?TOKEN_SECRET is required}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?WEBHOOK_SECRET is required}
+      TURN_SECRET: ${TURN_SECRET:?TURN_SECRET is required}
+      TURN_HOST: ${TURN_HOST:?TURN_HOST is required}
+      PUBLIC_IP: ${PUBLIC_IP:?PUBLIC_IP is required}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      turnserver:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8085/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./certs:/etc/nginx/certs:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  turnserver:
+    image: coturn/coturn:latest
+    network_mode: host
+    command: ["-c", "/etc/turnserver.conf", "--static-auth-secret=${TURN_SECRET}"]
+    volumes:
+      - ./turnserver.conf:/etc/turnserver.conf:ro
+    restart: unless-stopped
+
+volumes:
+  prolead_pgdata:

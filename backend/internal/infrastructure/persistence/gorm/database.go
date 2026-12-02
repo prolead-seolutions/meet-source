@@ -84,7 +84,9 @@ func NewDatabase(dbPath string) (*Database, error) {
 		return nil, fmt.Errorf("failed to auto migrate: %w", err)
 	}
 
-	d.SeedDefaultProject()
+	if os.Getenv("PROLEAD_ENV") != "production" {
+		d.SeedDefaultProject()
+	}
 
 	return d, nil
 }

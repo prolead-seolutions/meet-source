@@ -1,0 +1,25 @@
+[Unit]
+Description=ProLead Meet Go Backend & WebRTC SFU
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=prolead
+Group=prolead
+WorkingDirectory=/opt/prolead-meet
+EnvironmentFile=/etc/prolead-meet/prolead.env
+ExecStart=/opt/prolead-meet/server
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/prolead-meet/data
+
+[Install]
+WantedBy=multi-user.target
