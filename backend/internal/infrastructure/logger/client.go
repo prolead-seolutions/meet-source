@@ -1,11 +1,14 @@
 package logger
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -266,6 +269,27 @@ type statusWriter struct {
 func (w *statusWriter) WriteHeader(status int) {
 	w.statusCode = status
 	w.ResponseWriter.WriteHeader(status)
+}
+
+// Hijack delegates to the underlying http.Hijacker so WebSocket upgrades succeed.
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hj, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("underlying ResponseWriter does not implement http.Hijacker")
+	}
+	return hj.Hijack()
+}
+
+// Flush delegates to the underlying http.Flusher for streaming responses.
+func (w *statusWriter) Flush() {
+	if fl, ok := w.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+// Unwrap returns the underlying http.ResponseWriter for http.ResponseController.
+func (w *statusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 // Middleware returns an HTTP middleware that streams all requests to Prolead Logger

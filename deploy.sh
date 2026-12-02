@@ -576,18 +576,21 @@ ln -sf /etc/nginx/sites-available/$APP_NAME /etc/nginx/sites-enabled/
 nginx -t && systemctl reload nginx || systemctl restart nginx
 echo -e "${GREEN}✓ Nginx configured for $MEET_DOMAIN${NC}"
 
-echo -e "${YELLOW}Phase 8: WebRTC & Coturn Media Port Firewall Configuration (UFW)${NC}"
+echo -e "${YELLOW}Phase 8: HTTP/HTTPS, WebRTC & Coturn Firewall Configuration (UFW)${NC}"
 
-read -p "Do you want to configure UFW firewall for WebRTC media ports & Coturn? (y/n) [default: y]: " SETUP_UFW
+read -p "Do you want to configure UFW firewall for HTTP/HTTPS, WebRTC media ports & Coturn? (y/n) [default: y]: " SETUP_UFW
 SETUP_UFW=${SETUP_UFW:-y}
 if [ "$SETUP_UFW" = "y" ]; then
+    ufw allow 80/tcp comment 'ProLead Meet HTTP'
+    ufw allow 443/tcp comment 'ProLead Meet HTTPS & WSS'
     ufw allow 50000:50100/udp comment 'ProLead Meet WebRTC SFU Media'
     ufw allow 3478/tcp comment 'Coturn STUN/TURN TCP'
     ufw allow 3478/udp comment 'Coturn STUN/TURN UDP'
     ufw allow 5349/tcp comment 'Coturn TURNS TLS'
     ufw allow 5349/udp comment 'Coturn TURNS DTLS'
     ufw allow 49152:65535/udp comment 'Coturn Media Relay Ports'
-    echo -e "${GREEN}✓ UFW Firewall: Opened WebRTC SFU (50000-50100/udp) and Coturn STUN/TURN relay ports.${NC}"
+    echo -e "${GREEN}✓ UFW Firewall: Opened 80/443 (TCP), WebRTC SFU (50000-50100/udp), and Coturn STUN/TURN relay ports.${NC}"
+    echo -e "${YELLOW}Note: Ensure your cloud provider's Security Group / Firewall also allows: 80/tcp, 443/tcp, 3478/tcp+udp, 5349/tcp+udp, 50000:50100/udp, 49152:65535/udp.${NC}"
 fi
 
 echo ""
